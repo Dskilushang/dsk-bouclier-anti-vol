@@ -135,7 +135,8 @@
       <h1>Bouclier Anti-Vol</h1>
       <div class="sub">Localisation en direct · photos · commandes à distance</div>
     </div>
-    <div style="margin-left:auto; display:flex; gap:9px;">
+    <div style="margin-left:auto; display:flex; gap:9px; flex-wrap:wrap;">
+      <button class="ghost" id="btnNight">🌙 Bouclier de nuit</button>
       <button class="ghost" id="btnApp">📱 Ouvrir l'appli téléphone</button>
       <button class="warn" id="btnLogout">Verrouiller</button>
     </div>
@@ -170,6 +171,7 @@
           <button id="cPing">📡 Actualiser la position</button>
           <button id="cWipe" class="warn">🧹 Effacer les données</button>
           <button id="cDelete" class="warn">🗑️ Supprimer l'appareil</button>
+          <button id="cPdf" class="ghost" style="grid-column:1 / -1;">📄 Export PDF du journal (preuve pour plainte)</button>
         </div>
         <p class="muted">« Effacer les données » supprime immédiatement toutes les photos et positions enregistrées sur le serveur — utile s'il y a des images compromettantes.</p>
       </div>
@@ -545,7 +547,40 @@ $("cDelete").onclick = () => {
 };
 
 /* ---------- Misc ---------- */
+$("btnNight").onclick = () => window.open("/nuit", "_blank");
 $("btnApp").onclick = () => window.open("/app", "_blank");
+$("cPdf").onclick = async () => {
+  if (!selected) return;
+  const btn = $("cPdf");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ Génération du PDF…";
+  try {
+    const r = await fetch("/api/export/" + encodeURIComponent(selected) + "/pdf", {
+      headers: { "X-Pin": PIN },
+    });
+    if (r.status === 401) { lockGate("Code incorrect ou session expirée."); return; }
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || "échec export PDF");
+    }
+    const blob = await r.blob();
+    const disp = r.headers.get("Content-Disposition") || "";
+    const m = disp.match(/filename="([^"]+)"/);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = m ? m[1] : "rapport-bouclier-antivol.pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  } catch (e) {
+    alert("Erreur export PDF : " + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+};
 $("btnLogout").onclick = () => lockGate("");
 $("lbClose").onclick = () => $("lightbox").style.display = "none";
 $("lightbox").onclick = (e) => { if (e.target.id === "lightbox") $("lightbox").style.display = "none"; };

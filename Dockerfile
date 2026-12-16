@@ -10,10 +10,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py dashboard.html app.html manifest.json sw.js icon-192.png icon-512.png gunicorn.conf.py ./
+COPY app.py report_pdf.py dashboard.html app.html nuit.html manifest.json sw.js icon-192.png icon-512.png gunicorn.conf.py ./
 COPY scripts/ ./scripts/
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \

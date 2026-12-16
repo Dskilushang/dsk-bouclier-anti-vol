@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080b14">
+<title>Bouclier de nuit · Masquage sonore & journal dB</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #080b14; color: #e2e6f0; font-family: system-ui, -apple-system, sans-serif;
+    min-height: 100vh; padding: 18px; max-width: 760px; margin: 0 auto;
+  }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px;
+    background: linear-gradient(135deg,#4f5bd5,#242c6b);
+    display: flex; align-items: center; justify-content: center; font-size: 22px; flex: none;
+  }
+  h1 { font-size: 1.3rem; }
+  .sub { color: #8c96b4; font-size: .83rem; margin-top: 2px; }
+  a.back {
+    margin-left: auto; text-decoration: none; color: #b8c2e0; background: #141a2b;
+    border: 1px solid #232d48; padding: 9px 14px; border-radius: 10px; font-size: .84rem; font-weight: 600;
+  }
+  .card {
+    background: #101524; border: 1px solid #1f2740; border-radius: 16px; padding: 18px; margin-bottom: 15px;
+  }
+  .card h2 { font-size: .95rem; color: #d5dcf2; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: .7rem; background: #1a2238; color: #9eaee0; padding: 3px 9px; border-radius: 20px; margin-left: auto; }
+  .badge.on { background: #1a332b; color: #47d195; }
+  .badge.alert { background: #41222b; color: #ff8b9b; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .modes button {
+    padding: 11px 8px; border-radius: 12px; border: 1px solid #243050; background: #0c101d;
+    color: #b7c2e2; font-size: .86rem; font-weight: 600; cursor: pointer;
+  }
+  .modes button.sel { background: #2c3a7d; border-color: #6b7cff; color: #fff; }
+  .big-btn {
+    width: 100%; padding: 15px; border: 0; border-radius: 13px; font-size: 1rem; font-weight: 700;
+    background: #4e5fd4; color: #fff; cursor: pointer;
+  }
+  .big-btn.stop { background: #4a2431; color: #ff9eb0; }
+  button.ghost {
+    padding: 10px 14px; border: 1px solid #263150; border-radius: 10px; background: #151c30;
+    color: #c5d0ee; font-size: .84rem; font-weight: 600; cursor: pointer;
+  }
+  button.warn {
+    padding: 10px 14px; border: 0; border-radius: 10px; background: #3b2029;
+    color: #ff93a4; font-size: .84rem; font-weight: 600; cursor: pointer;
+  }
+  .ctl { margin-top: 13px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: .82rem; color: #9ea8c4; margin-bottom: 5px; }
+  input[type=range] { width: 100%; accent-color: #6b7cff; cursor: pointer; }
+  select, input[type=text] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #243050;
+    background: #0c101d; color: #e8edf7; font-size: .9rem;
+  }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .row > * { flex: 1; min-width: 130px; }
+  .meter-wrap { margin: 12px 0; }
+  .db-val { font-size: 2.3rem; font-weight: 800; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+  .db-val small { font-size: .95rem; color: #8c96b4; font-weight: 600; margin-left: 4px; }
+  .bar-bg { height: 14px; background: #0c101d; border: 1px solid #232d48; border-radius: 99px; overflow: hidden; margin-top: 8px; position: relative; }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #47d195, #f0b429, #ff5c6c); transition: width .08s linear; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }
+  .stat { background: #0c101d; border-radius: 11px; padding: 10px; text-align: center; }
+  .stat .k { font-size: .7rem; color: #7f8aa8; text-transform: uppercase; letter-spacing: .3px; }
+  .stat .v { font-size: 1.05rem; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; height: 110px; background: #0c101d; border-radius: 11px; border: 1px solid #1e2740; margin-top: 12px; display: block; }
+  .log-list { list-style: none; padding: 0; margin-top: 10px; max-height: 260px; overflow-y: auto; }
+  .log-list li {
+    display: flex; justify-content: space-between; gap: 10px; padding: 8px 0;
+    border-bottom: 1px solid #1b2238; font-size: .82rem;
+  }
+  .log-list .t { color: #8c96b4; font-variant-numeric: tabular-nums; min-width: 125px; }
+  .log-list .db { color: #ff8b9b; font-weight: 700; white-space: nowrap; }
+  .log-list .manual { color: #9eaee0; }
+  .note { font-size: .77rem; color: #7c86a3; line-height: 1.55; margin-top: 10px; }
+  .empty { color: #64708f; text-align: center; padding: 14px 0; font-size: .83rem; }
+  #timerLeft { font-size: .82rem; color: #9eb0f0; text-align: center; margin-top: 8px; min-height: 1em; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🌙</div>
+  <div>
+    <h1>Bouclier de nuit</h1>
+    <div class="sub">Masquage sonore anti-tapage &amp; journal local des décibels</div>
+  </div>
+  <a class="back" href="/">🛡️ Retour Anti-Vol</a>
+</header>
+
+<div class="card">
+  <h2>Masquage sonore <span class="badge" id="audioBadge">En veille</span></h2>
+  <div class="modes">
+    <button id="mBrown" class="sel">🌧️ Bruit brun</button>
+    <button id="mPink">🌊 Bruit rose</button>
+    <button id="mWind">💨 Vent doux</button>
+  </div>
+  <button class="big-btn" id="btnAudio">Démarrer le son apaisant</button>
+  <div id="timerLeft"></div>
+
+  <div class="ctl">
+    <label><span>Volume</span><span id="volVal">45 %</span></label>
+    <input type="range" id="vol" min="0" max="100" value="45">
+  </div>
+  <div class="ctl">
+    <label><span>Douceur (filtre grave)</span><span id="freqVal">420 Hz</span></label>
+    <input type="range" id="freq" min="180" max="1800" step="20" value="420">
+  </div>
+  <div class="ctl">
+    <label for="timer"><span>Arrêt automatique (fondu doux 30 s)</span></label>
+    <select id="timer">
+      <option value="0">Illimité (jusqu'à l'arrêt manuel)</option>
+      <option value="30">30 minutes</option>
+      <option value="60">1 heure</option>
+      <option value="120">2 heures</option>
+      <option value="240">4 heures</option>
+      <option value="480" selected>8 heures</option>
+    </select>
+  </div>
+  <p class="note">Le bruit brun réduit la gêne des basses, voix et bruits de pas. Audio 100 % généré localement dans votre navigateur (zéro consommation de données).</p>
+</div>
+
+<div class="card">
+  <h2>Mesure &amp; journal des décibels <span class="badge" id="micBadge">Micro arrêté</span></h2>
+  <div class="meter-wrap">
+    <div class="db-val"><span id="dbNow">—</span><small>dB (est.)</small></div>
+    <div class="bar-bg"><div class="bar-fill" id="dbBar"></div></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">Pic session</div><div class="v" id="dbMax">—</div></div>
+    <div class="stat"><div class="k">Moyenne</div><div class="v" id="dbAvg">—</div></div>
+    <div class="stat"><div class="k">Pics enregistrés</div><div class="v" id="logCount">0</div></div>
+  </div>
+  <canvas id="chart" width="700" height="110"></canvas>
+
+  <div class="ctl">
+    <label><span>Seuil d'alerte (ajoute au journal)</span><span id="thrVal">65 dB</span></label>
+    <input type="range" id="thr" min="40" max="95" value="65">
+  </div>
+  <div class="ctl">
+    <label><span>Calibration micro</span><span id="calVal">+95</span></label>
+    <input type="range" id="cal" min="70" max="115" value="95">
+  </div>
+
+  <div class="row">
+    <button class="big-btn" id="btnMic">Activer le micro</button>
+  </div>
+  <div class="row">
+    <input type="text" id="noteInput" placeholder="Note manuelle (ex. musique forte voisin)">
+    <button class="ghost" id="btnNote" style="flex:0 0 auto;">+ Noter</button>
+  </div>
+  <p class="note">Vie privée : <b>aucun son n'est enregistré ni envoyé sur internet</b>. Seule la valeur numérique (dB estimés) est conservée sur cet appareil. Valeur indicative non certifiée légalement. Astuce : si vous diffusez le bruit brun sur le haut-parleur du téléphone, le micro le captera aussi ; utilisez un casque ou un second appareil pour mesurer la pièce.</p>
+</div>
+
+<div class="card">
+  <h2>Journal des nuisances <span class="badge" id="entriesBadge">0 entrée</span></h2>
+  <div class="row" style="margin-top:0; margin-bottom:8px;">
+    <button class="ghost" id="btnCsv">📄 Exporter en CSV</button>
+    <button class="warn" id="btnClear">🗑️ Effacer le journal</button>
+  </div>
+  <ul class="log-list" id="logList"><li class="empty">Aucun pic enregistré pour l'instant.</li></ul>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LOG_KEY = "bdn_logs_v1";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+));
+
+let mode = "brown";
+let audioCtx = null, noiseSrc = null, filterNode = null, gainNode = null, lfoNode = null, lfoGain = null;
+let audioOn = false, stopAt = 0, timerIv = null;
+
+let micStream = null, micCtx = null, analyser = null, micRaf = null, micOn = false;
+let dbMax = 0, dbSum = 0, dbSamples = 0, lastAutoLog = 0, lastChart = 0;
+let history = [];
+let logs = [];
+try { logs = JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); } catch { logs = []; }
+
+function saveLogs() {
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(logs.slice(0, 500))); } catch {}
+}
+
+function fmt(ts) {
+  return new Date(ts).toLocaleString("fr-FR", {
+    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+  });
+}
+
+function renderLogs() {
+  $("logCount").textContent = logs.length;
+  $("entriesBadge").textContent = logs.length + (logs.length > 1 ? " entrées" : " entrée");
+  if (!logs.length) {
+    $("logList").innerHTML = `<li class="empty">Aucun pic enregistré pour l'instant.</li>`;
+    return;
+  }
+  $("logList").innerHTML = logs.slice(0, 80).map((l) =>
+    `<li><span class="t">${esc(fmt(l.ts))}</span>` +
+    `<span style="flex:1;color:#cbd4ee;">${esc(l.note || "Pic sonore au-dessus du seuil (" + l.thr + " dB)")}</span>` +
+    `<span class="${l.manual ? "manual" : "db"}">${l.db != null ? esc(l.db) + " dB" : "Note"}</span></li>`
+  ).join("");
+}
+
+function addLog(entry) {
+  logs.unshift(entry);
+  if (logs.length > 500) logs = logs.slice(0, 500);
+  saveLogs();
+  renderLogs();
+}
+
+/* ---------- Sound generator ---------- */
+function setMode(m) {
+  mode = m;
+  [["mBrown", "brown"], ["mPink", "pink"], ["mWind", "wind"]].forEach(([id, val]) => {
+    $(id).classList.toggle("sel", val === m);
+  });
+  if (audioOn) { stopAudio(); startAudio(); }
+}
+$("mBrown").onclick = () => setMode("brown");
+$("mPink").onclick = () => setMode("pink");
+$("mWind").onclick = () => setMode("wind");
+
+function buildNoiseBuffer(ctx, type) {
+  const sampleRate = ctx.sampleRate;
+  const len = sampleRate * 4;
+  const buf = ctx.createBuffer(1, len, sampleRate);
+  const out = buf.getChannelData(0);
+  if (type === "pink") {
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.05;
+      b6 = w * 0.115926;
+    }
+  } else {
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.02 * w) / 1.02;
+      out[i] = last * 3.0;
+    }
+  }
+  return buf;
+}
+
+function startAudio() {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  noiseSrc = audioCtx.createBufferSource();
+  noiseSrc.buffer = buildNoiseBuffer(audioCtx, mode === "pink" ? "pink" : "brown");
+  noiseSrc.loop = true;
+
+  filterNode = audioCtx.createBiquadFilter();
+  filterNode.type = "lowpass";
+  filterNode.frequency.value = +$("freq").value;
+
+  gainNode = audioCtx.createGain();
+  gainNode.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+  gainNode.gain.linearRampToValueAtTime((+$("vol").value / 100) * 0.8, audioCtx.currentTime + 1.2);
+
+  noiseSrc.connect(filterNode).connect(gainNode).connect(audioCtx.destination);
+
+  if (mode === "wind") {
+    lfoNode = audioCtx.createOscillator();
+    lfoGain = audioCtx.createGain();
+    lfoNode.type = "sine";
+    lfoNode.frequency.value = 0.08;
+    lfoGain.gain.value = 220;
+    lfoNode.connect(lfoGain).connect(filterNode.frequency);
+    lfoNode.start();
+  }
+
+  noiseSrc.start();
+  audioOn = true;
+  $("btnAudio").textContent = "Arrêter le son";
+  $("btnAudio").classList.add("stop");
+  $("audioBadge").textContent = "Actif";
+  $("audioBadge").className = "badge on";
+
+  const mins = +$("timer").value;
+  if (timerIv) clearInterval(timerIv);
+  if (mins > 0) {
+    stopAt = Date.now() + mins * 60000;
+    timerIv = setInterval(updateTimer, 1000);
+    updateTimer();
+  } else {
+    stopAt = 0;
+    $("timerLeft").textContent = "";
+  }
+}
+
+function updateTimer() {
+  if (!stopAt || !audioOn) return;
+  const rem = Math.max(0, Math.round((stopAt - Date.now()) / 1000));
+  const h = Math.floor(rem / 3600), m = Math.floor((rem % 3600) / 60), s = rem % 60;
+  $("timerLeft").textContent = "Arrêt automatique dans " +
+    (h ? h + " h " : "") + String(m).padStart(2, "0") + " min " + String(s).padStart(2, "0") + " s";
+  if (rem <= 30 && gainNode && audioCtx) {
+    gainNode.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 6);
+  }
+  if (rem <= 0) stopAudio();
+}
+
+function stopAudio() {
+  if (timerIv) { clearInterval(timerIv); timerIv = null; }
+  stopAt = 0;
+  $("timerLeft").textContent = "";
+  try { if (lfoNode) lfoNode.stop(); } catch {}
+  try { if (noiseSrc) noiseSrc.stop(); } catch {}
+  lfoNode = null; lfoGain = null; noiseSrc = null; filterNode = null; gainNode = null;
+  audioOn = false;
+  $("btnAudio").textContent = "Démarrer le son apaisant";
+  $("btnAudio").classList.remove("stop");
+  $("audioBadge").textContent = "En veille";
+  $("audioBadge").className = "badge";
+}
+
+$("btnAudio").onclick = () => audioOn ? stopAudio() : startAudio();
+$("vol").oninput = () => {
+  $("volVal").textContent = $("vol").value + " %";
+  if (gainNode && audioCtx) gainNode.gain.setTargetAtTime((+$("vol").value / 100) * 0.8, audioCtx.currentTime, 0.08);
+};
+$("freq").oninput = () => {
+  $("freqVal").textContent = $("freq").value + " Hz";
+  if (filterNode && audioCtx) filterNode.frequency.setTargetAtTime(+$("freq").value, audioCtx.currentTime, 0.08);
+};
+$("thr").oninput = () => $("thrVal").textContent = $("thr").value + " dB";
+$("cal").oninput = () => $("calVal").textContent = "+" + $("cal").value;
+
+/* ---------- Decibel meter ---------- */
+function drawChart() {
+  const cv = $("chart"), ctx = cv.getContext("2d");
+  const w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  const minDb = 25, maxDb = 100;
+  const thr = +$("thr").value;
+  const thrY = h - ((thr - minDb) / (maxDb - minDb)) * h;
+  ctx.strokeStyle = "rgba(255,92,108,0.5)";
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath(); ctx.moveTo(0, thrY); ctx.lineTo(w, thrY); ctx.stroke();
+  ctx.setLineDash([]);
+  if (history.length < 2) return;
+  ctx.strokeStyle = "#6b7cff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  history.forEach((v, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - Math.max(0, Math.min(1, (v - minDb) / (maxDb - minDb))) * h;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+async function startMic() {
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = micCtx.createMediaStreamSource(micStream);
+    analyser = micCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    src.connect(analyser);
+    micOn = true;
+    dbMax = 0; dbSum = 0; dbSamples = 0; history = [];
+    $("btnMic").textContent = "Arrêter le micro";
+    $("btnMic").classList.add("stop");
+    $("micBadge").textContent = "Écoute locale";
+    $("micBadge").className = "badge on";
+    const buf = new Float32Array(analyser.fftSize);
+    const loop = () => {
+      if (!micOn) return;
+      analyser.getFloatTimeDomainData(buf);
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+      const rms = Math.sqrt(sumSq / buf.length);
+      const db = Math.max(20, Math.min(115, Math.round(20 * Math.log10(Math.max(rms, 1e-5)) + (+$("cal").value))));
+      $("dbNow").textContent = db;
+      $("dbBar").style.width = Math.max(0, Math.min(100, ((db - 25) / 75) * 100)) + "%";
+      if (db > dbMax) { dbMax = db; $("dbMax").textContent = dbMax + " dB"; }
+      dbSum += db; dbSamples++;
+      if (dbSamples % 10 === 0) $("dbAvg").textContent = Math.round(dbSum / dbSamples) + " dB";
+      const now = Date.now();
+      const thr = +$("thr").value;
+      if (db >= thr) {
+        $("micBadge").textContent = "Seuil dépassé";
+        $("micBadge").className = "badge alert";
+        if (now - lastAutoLog > 10000) {
+          lastAutoLog = now;
+          addLog({ ts: now, db, thr, manual: false, note: "" });
+        }
+      } else {
+        $("micBadge").textContent = "Écoute locale";
+        $("micBadge").className = "badge on";
+      }
+      if (now - lastChart > 500) {
+        lastChart = now;
+        history.push(db);
+        if (history.length > 90) history.shift();
+        drawChart();
+      }
+      micRaf = requestAnimationFrame(loop);
+    };
+    loop();
+  } catch {
+    $("micBadge").textContent = "Micro refusé";
+    $("micBadge").className = "badge alert";
+  }
+}
+
+function stopMic() {
+  micOn = false;
+  if (micRaf) cancelAnimationFrame(micRaf);
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  if (micCtx) micCtx.close().catch(() => {});
+  micStream = null; micCtx = null; analyser = null; micRaf = null;
+  $("btnMic").textContent = "Activer le micro";
+  $("btnMic").classList.remove("stop");
+  $("micBadge").textContent = "Micro arrêté";
+  $("micBadge").className = "badge";
+}
+
+$("btnMic").onclick = () => micOn ? stopMic() : startMic();
+$("btnNote").onclick = () => {
+  const txt = $("noteInput").value.trim() || "Nuisance constatée";
+  const curDb = $("dbNow").textContent !== "—" ? +$("dbNow").textContent : null;
+  addLog({ ts: Date.now(), db: curDb, thr: +$("thr").value, manual: true, note: txt });
+  $("noteInput").value = "";
+};
+
+$("btnCsv").onclick = () => {
+  if (!logs.length) return alert("Le journal est vide.");
+  const rows = [["Date/heure", "dB (estimé)", "Seuil (dB)", "Type", "Note"]];
+  logs.slice().reverse().forEach((l) => {
+    const safe = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    rows.push([fmt(l.ts), l.db ?? "", l.thr ?? "", l.manual ? "Manuelle" : "Auto", l.note || ""].map(safe).join(";"));
+  });
+  const csv = "\uFEFF" + rows.join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bouclier-de-nuit-journal.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$("btnClear").onclick = () => {
+  if (!confirm("Effacer tout le journal des nuisances enregistré sur cet appareil ?")) return;
+  logs = [];
+  saveLogs();
+  renderLogs();
+};
+
+renderLogs();
+drawChart();
+</script>
+</body>
+</html>

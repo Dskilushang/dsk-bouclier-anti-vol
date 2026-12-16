@@ -22,9 +22,11 @@ from collections import defaultdict, deque
 from email.message import EmailMessage
 from functools import wraps
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from report_pdf import build_device_pdf, safe_pdf_filename
 
 APP_VERSION = "1.1.0"
 STARTED_AT = time.time()
@@ -586,7 +588,10 @@ def security_and_cors(resp):
 
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers["Permissions-Policy"] = "geolocation=(self), camera=(self), microphone=()"
+    if request.path == "/nuit":
+        resp.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=(self)"
+    else:
+        resp.headers["Permissions-Policy"] = "geolocation=(self), camera=(self), microphone=()"
     if STRICT_FRAME_HEADERS:
         resp.headers["X-Frame-Options"] = "DENY"
     if request.is_secure:
@@ -623,6 +628,11 @@ def home():
 @app.route("/app")
 def phone_app():
     return send_from_directory(BASE, "app.html")
+
+
+@app.route("/nuit")
+def night_shield():
+    return send_from_directory(BASE, "nuit.html")
 
 
 @app.route("/manifest.json")
@@ -837,6 +847,35 @@ def locations(dev_id):
         "SELECT * FROM locations WHERE device_id=? ORDER BY ts DESC LIMIT 300", (dev_id,)
     )
     return jsonify(rows)
+
+
+@app.route("/api/export/<dev_id>/pdf")
+@admin_required
+@rate_limit("export_pdf", 10, 60)
+def export_device_pdf(dev_id):
+    dev = query(
+        "SELECT device_id,name,created_at,last_seen FROM devices WHERE device_id=?",
+        (dev_id,),
+        one=True,
+    )
+    if not dev:
+        return jsonify({"error": "appareil inconnu"}), 404
+    locs = query(
+        "SELECT * FROM locations WHERE device_id=? ORDER BY ts DESC LIMIT 300", (dev_id,)
+    )
+    pics = query(
+        "SELECT * FROM photos WHERE device_id=? ORDER BY ts DESC LIMIT 200", (dev_id,)
+    )
+    pdf_bytes = build_device_pdf(dev, locs, pics, UPLOADS)
+    fname = safe_pdf_filename(dev.get("name"))
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.route("/api/photos/<dev_id>")

@@ -64,6 +64,7 @@ Authentification **appareil** : `device_id` + `token` (corps JSON ou en-têtes `
 |---|---|---|---|
 | GET | `/` | public | tableau de bord |
 | GET | `/app` | public | appli téléphone |
+| GET | `/nuit` | public | Bouclier de nuit (bruit brun + journal de décibels local) |
 | GET | `/healthz` | public | sonde de santé (version, DB, uptime) |
 | GET | `/api/status` | public | première installation ? |
 | POST | `/api/setup` | public (1 fois) | crée le code maître (rate limit) |
@@ -74,6 +75,7 @@ Authentification **appareil** : `device_id` + `token` (corps JSON ou en-têtes `
 | GET/POST | `/api/devices` | admin | liste / enregistre un appareil (jeton jamais exposé en GET) |
 | DELETE | `/api/devices/<id>` | admin | supprime appareil + données |
 | GET | `/api/locations/<id>` | admin | 300 dernières positions |
+| GET | `/api/export/<id>/pdf` | admin | export PDF du journal positions + photos (preuve plainte) |
 | GET | `/api/photos/<id>` | admin | 200 dernières photos (URLs signées si `PROTECT_UPLOADS=1`) |
 | DELETE | `/api/data/<id>` | admin | **effacement immédiat** photos + positions |
 | POST | `/api/cmd` | admin | envoie `photo`/`siren`/`lock`/`wipe`/`ping` |
@@ -119,9 +121,9 @@ caméra, batterie, dernière synchro), verrouillage par code, effacement. Foncti
 
 1. ✅ Intégration webhook Gmail complète (Apps Script gratuit, Make/Zapier/n8n, SMTP optionnel, test + journal) — reste à coller son URL personnelle
 2. ✅ Préparation déploiement production (gunicorn, Docker, Render, Caddy/Nginx HTTPS, durcissement sécurité, sauvegardes) — reste à choisir l'hébergeur
-3. Export PDF du journal des positions (preuve pour plainte)
+3. ✅ Export PDF du journal des positions et photos (`report_pdf.py`, `GET /api/export/<id>/pdf`, preuve pour plainte)
 4. Capture silencieuse au déverrouillage (nécessitera une vraie appli Android)
-5. Projet annexe **« Bouclier de nuit »** (masquage sonore anti-tapage, bruit brun + journal de décibels) : demandé par l'utilisateur mais jamais construit
+5. ✅ Projet annexe **« Bouclier de nuit »** (`nuit.html`, route `/nuit` : bruit brun/rose/vent doux + minuteur + mesure dB locale + graphique + export CSV)
 6. ❌ Refusé : brouilleur Bluetooth / attaques contre les appareils du voisin (illégal)
 
 ## 10. Procédure de reprise (nouvelle session)
