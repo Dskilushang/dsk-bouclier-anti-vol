@@ -16,7 +16,16 @@ Tous les fichiers sont à la racine du dépôt (aucun sous-dossier nécessaire) 
 | `sw.js` | Service worker : fonctionnement hors ligne de l'appli |
 | `icon-192.png` / `icon-512.png` | Icônes de l'application |
 | `make_icon.py` | Script qui régénère les icônes |
-| `requirements.txt` | Dépendances Python (flask, pillow) |
+| `report_pdf.py` | Génération de rapports PDF (positions + photos) pour dépôt de plainte |
+| `nuit.html` | Bouclier de nuit (`/nuit`) : bruit brun/rose/vent + mesure et journal dB (local) |
+| `requirements.txt` | Dépendances Python (flask, pillow, gunicorn, fpdf2) |
+| `integrations/google-apps-script-gmail.js` | Relais Gmail gratuit prêt à copier dans Google Apps Script |
+| `docs/WEBHOOK-GMAIL.md` | Guide de configuration Gmail (Apps Script, Make, Zapier, n8n, SMTP) |
+| `gunicorn.conf.py`, `Procfile`, `Dockerfile`, `docker-compose.yml`, `render.yaml` | Déploiement production |
+| `deploy/Caddyfile`, `deploy/nginx-antivol.conf` | Reverse proxy HTTPS de production |
+| `scripts/backup.py` | Sauvegarde à chaud SQLite + `uploads/` |
+| `docs/DEPLOIEMENT.md` | Guide de déploiement, sauvegardes et checklist sécurité |
+| `.env.example` | Modèle des variables d'environnement de production |
 
 ## 🚀 Installation
 
@@ -53,8 +62,9 @@ Commandes à distance : photo, sirène 30 s, verrouillage de l'appli, actualisat
 **Lire d'abord [`CAHIER-DES-CHARGES.md`](CAHIER-DES-CHARGES.md)** : spécifications
 complètes, modèle de données, API, sécurité et feuille de route.
 
-Projet fonctionnel et testé. Reste à faire :
-- Configurer le webhook de notification Gmail (champ prévu dans le tableau de bord)
-- Déployer le serveur en production (le serveur Flask actuel est un serveur de développement)
-- Projet annexe « bouclier de nuit » (masquage sonore anti-tapage) : jamais construit
-- Idées : capture silencieuse au déverrouillage, brouillage local des enceintes (interdit), export PDF du journal
+Projet fonctionnel, durci pour la production et testé.
+- Relais Gmail prêt : voir [`docs/WEBHOOK-GMAIL.md`](docs/WEBHOOK-GMAIL.md) et [`integrations/google-apps-script-gmail.js`](integrations/google-apps-script-gmail.js) (ou SMTP Gmail direct via variables d'environnement)
+- Déploiement production prêt : voir [`docs/DEPLOIEMENT.md`](docs/DEPLOIEMENT.md) (`gunicorn.conf.py`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, `scripts/backup.py`)
+- Export PDF du journal (positions + photos) : bouton **« Export PDF du journal »** dans le tableau de bord (`GET /api/export/<id>/pdf`)
+- Bouclier de nuit (masquage sonore anti-tapage + journal de décibels local) : accessible sur `/nuit`
+- Reste à faire côté utilisateur : coller votre URL Gmail personnelle et choisir l'hébergeur HTTPS

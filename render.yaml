@@ -1,0 +1,39 @@
+# Blueprint Render.com — déploiement en un clic avec disque persistant + HTTPS
+# Attention : les disques persistants Render nécessitent un plan payant (Starter).
+services:
+  - type: web
+    name: dsk-bouclier-anti-vol
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn -c gunicorn.conf.py app:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: ANTIVOL_DATA_DIR
+        value: /data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: PROTECT_UPLOADS
+        value: "1"
+      - key: STRICT_FRAME_HEADERS
+        value: "1"
+      - key: PHOTO_RETENTION_DAYS
+        value: "30"
+      - key: SECRET_KEY
+        generateValue: true
+      # Optionnel : SMTP Gmail direct (renseignez depuis le tableau de bord Render)
+      # - key: SMTP_HOST
+      #   value: smtp.gmail.com
+      # - key: SMTP_PORT
+      #   value: "587"
+      # - key: SMTP_USER
+      #   sync: false
+      # - key: SMTP_PASS
+      #   sync: false
+      # - key: SMTP_TO
+      #   sync: false
+    disk:
+      name: antivol-data
+      mountPath: /data
+      sizeGB: 1

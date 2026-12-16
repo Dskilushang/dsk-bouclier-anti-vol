@@ -1,0 +1,44 @@
+services:
+  antivol:
+    build: .
+    container_name: bouclier-anti-vol
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ANTIVOL_DATA_DIR: /data
+      PORT: "8000"
+      TRUST_PROXY: "1"
+      PROTECT_UPLOADS: "1"
+      STRICT_FRAME_HEADERS: "1"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - antivol_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Reverse proxy HTTPS automatique (Let's Encrypt).
+  # Decommentez apres avoir configure votre nom de domaine dans deploy/Caddyfile.
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: bouclier-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - antivol
+
+volumes:
+  antivol_data:
+  # caddy_data:
+  # caddy_config:

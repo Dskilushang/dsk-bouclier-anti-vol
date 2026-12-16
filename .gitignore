@@ -1,5 +1,9 @@
 antivol.db
+antivol.db-wal
+antivol.db-shm
 uploads/
+backups/
 .venv/
+.env
 __pycache__/
 *.pyc
