@@ -1,0 +1,17 @@
+# Remplacez antivol.votre-domaine.com par votre vrai nom de domaine
+# (enregistrement DNS A pointant vers l'IP du VPS).
+antivol.votre-domaine.com {
+    encode gzip
+    reverse_proxy antivol:8000 {
+        header_up X-Forwarded-Proto https
+    }
+    request_body {
+        max_size 6MB
+    }
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+}

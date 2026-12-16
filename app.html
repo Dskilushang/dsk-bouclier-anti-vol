@@ -278,7 +278,7 @@ async function updateBattery() {
 }
 
 /* ---------- Camera ---------- */
-async function enableCamera() {
+async function enableCamera(initialAuto = true) {
   try {
     state.camStream = await navigator.mediaDevices.getUserMedia(
       { video: { facingMode: "user", width: { ideal: 640 } }, audio: false });
@@ -286,8 +286,15 @@ async function enableCamera() {
     $("camDot").className = "dot amber";
     $("camText").textContent = "Caméra de veille active · photo toutes les 2 min";
     $("camBadge").style.display = "flex";
-    capture();
-    state.camTimer = setInterval(capture, 120000);
+    const v = $("video");
+    if (!v.videoWidth) {
+      await new Promise((res) => {
+        v.addEventListener("loadedmetadata", res, { once: true });
+        setTimeout(res, 1500);
+      });
+    }
+    capture(initialAuto);
+    state.camTimer = setInterval(() => capture(true), 120000);
     return true;
   } catch (e) {
     $("camToggle").checked = false;
@@ -305,7 +312,7 @@ function disableCamera() {
   $("camBadge").style.display = "none";
 }
 
-function capture() {
+function capture(auto = true) {
   const v = $("video");
   if (!state.camStream || !v.videoWidth) return Promise.resolve();
   const c = document.createElement("canvas");
@@ -317,14 +324,14 @@ function capture() {
     image: c.toDataURL("image/jpeg", 0.72),
     lat: state.lastFix ? state.lastFix.coords.latitude : null,
     lng: state.lastFix ? state.lastFix.coords.longitude : null,
-    auto: true, ts: Date.now(),
+    auto: !!auto, ts: Date.now(),
   })}).catch(() => {});
 }
 
-$("camToggle").onchange = (e) => { e.target.checked ? enableCamera() : disableCamera(); };
+$("camToggle").onchange = (e) => { e.target.checked ? enableCamera(true) : disableCamera(); };
 $("btnSnap").onclick = async () => {
-  if (!state.camStream) { await enableCamera(); }
-  capture();
+  if (!state.camStream) { await enableCamera(false); }
+  else { capture(false); }
 };
 
 /* ---------- Wake lock ---------- */
@@ -349,7 +356,7 @@ async function pollCmds() {
   try { cmds = await api("/api/cmds"); } catch { return; }
   for (const c of cmds) {
     try { await api("/api/cmd-done", { method: "POST", body: JSON.stringify({ id: c.id }) }); } catch {}
-    if (c.command === "photo") { if (!state.camStream) await enableCamera(); else capture(); }
+    if (c.command === "photo") { if (!state.camStream) await enableCamera(false); else capture(false); }
     else if (c.command === "siren") startSiren(30);
     else if (c.command === "lock") { $("lock").style.display = "flex"; }
     else if (c.command === "wipe") doWipe(true);
@@ -378,11 +385,22 @@ function startSiren(seconds) {
 
 /* ---------- Lock / wipe ---------- */
 $("btnUnlock").onclick = async () => {
+  $("unlockErr").textContent = "";
   try {
-    const r = await api("/api/auth", { method: "POST",
-      headers: {}, body: JSON.stringify({ pin: $("unlockPin").value.trim() }) });
-    if (r.ok) { $("lock").style.display = "none"; $("unlockPin").value = ""; }
-    else $("unlockErr").textContent = "Code incorrect.";
+    const resp = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: $("unlockPin").value.trim() }),
+    });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.status === 429) {
+      $("unlockErr").textContent = "Trop de tentatives, patientez quelques minutes.";
+    } else if (resp.ok && r.ok) {
+      $("lock").style.display = "none";
+      $("unlockPin").value = "";
+    } else {
+      $("unlockErr").textContent = "Code incorrect.";
+    }
   } catch { $("unlockErr").textContent = "Vérification impossible (hors ligne ?)"; }
 };
 

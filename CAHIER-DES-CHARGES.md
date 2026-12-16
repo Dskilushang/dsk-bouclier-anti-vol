@@ -48,35 +48,39 @@ app.html  ──── HTTPS/JSON API ───▶ app.py (Flask) ◀── HTTP
 
 | Table | Colonnes | Rôle |
 |---|---|---|
-| `settings` | key, value | code maître (hash), webhook |
+| `settings` | key, value | code maître (hash PBKDF2-SHA256), webhook, secret HMAC, `webhook_include_image`, `signing_secret` |
 | `devices` | device_id (uuid), name, token (uuid), created_at, last_seen | appareils protégés |
 | `locations` | id, device_id, lat, lng, acc, battery, ts | positions GPS |
 | `photos` | id, device_id, file, lat, lng, ts, auto | photos (fichiers dans `uploads/`, noms uuid) |
 | `commands` | id, device_id, command, created_at, done | commandes en attente |
+| `webhook_logs` | id, channel, event, device_id, status_code, ok, error, latency_ms, ts | journal des 50 derniers envois webhook/SMTP |
 
 ## 5. API REST
 
-Authentification **admin** : en-tête `X-Pin` (code maître, hashé SHA-256 + sel).
+Authentification **admin** : en-tête `X-Pin` (code maître, hashé PBKDF2-SHA256 salé ; migration auto depuis ancien SHA-256).
 Authentification **appareil** : `device_id` + `token` (corps JSON ou en-têtes `X-Device`/`X-Token`).
 
 | Méthode | Route | Qui | Rôle |
 |---|---|---|---|
 | GET | `/` | public | tableau de bord |
 | GET | `/app` | public | appli téléphone |
+| GET | `/healthz` | public | sonde de santé (version, DB, uptime) |
 | GET | `/api/status` | public | première installation ? |
-| POST | `/api/setup` | public (1 fois) | crée le code maître |
-| POST | `/api/auth` | public | vérifie le code maître |
-| GET/POST | `/api/settings` | admin | webhook de notification |
-| GET/POST | `/api/devices` | admin | liste / enregistre un appareil |
+| POST | `/api/setup` | public (1 fois) | crée le code maître (rate limit) |
+| POST | `/api/auth` | public | vérifie le code maître (rate limit) |
+| GET/POST | `/api/settings` | admin | webhook Gmail, secret HMAC, option base64, statut SMTP |
+| GET | `/api/webhook/logs` | admin | journal des 30 derniers envois webhook/SMTP |
+| POST | `/api/webhook/test` | admin | test synchrone d'envoi webhook / SMTP (avec image test JPEG) |
+| GET/POST | `/api/devices` | admin | liste / enregistre un appareil (jeton jamais exposé en GET) |
 | DELETE | `/api/devices/<id>` | admin | supprime appareil + données |
 | GET | `/api/locations/<id>` | admin | 300 dernières positions |
-| GET | `/api/photos/<id>` | admin | 200 dernières photos |
+| GET | `/api/photos/<id>` | admin | 200 dernières photos (URLs signées si `PROTECT_UPLOADS=1`) |
 | DELETE | `/api/data/<id>` | admin | **effacement immédiat** photos + positions |
 | POST | `/api/cmd` | admin | envoie `photo`/`siren`/`lock`/`wipe`/`ping` |
 | GET | `/api/cmds` | appareil | récupère les commandes en attente |
-| POST | `/api/cmd-done` | appareil | acquitte une commande |
-| POST | `/api/loc` | appareil | envoie une position |
-| POST | `/api/photo` | appareil | envoie une photo (base64 JPEG) + déclenche le webhook |
+| POST | `/api/cmd-done` | appareil | acquitte une commande (scopée à l'appareil) |
+| POST | `/api/loc` | appareil | envoie une position (coordonnées validées) |
+| POST | `/api/photo` | appareil | envoie une photo (JPEG validé, taille max) + déclenche webhook / SMTP |
 
 ## 6. Frontends
 
@@ -92,30 +96,31 @@ caméra, batterie, dernière synchro), verrouillage par code, effacement. Foncti
 
 ## 7. Sécurité
 
-- Code maître : SHA-256 salé, jamais en clair dans la base.
-- Jeton unique par appareil (uuid) ; noms de photos imprévisibles (uuid).
-- `.gitignore` exclut `antivol.db`, `uploads/`, `.venv/`.
-- **À durcir en production** : CORS actuellement ouvert (`*`), serveur de développement
-  Flask → mettre gunicorn + HTTPS (obligatoire pour caméra/GPS), limite de débit,
-  expiration des photos.
+- Code maître : PBKDF2-SHA256 salé (migration auto depuis l'ancien SHA-256), jamais en clair dans la base ; comparaison en temps constant.
+- Jeton unique par appareil (uuid) non exposé dans `GET /api/devices` ; noms de photos imprévisibles (uuid) ; validation des octets magiques JPEG et taille max.
+- Limitation de débit sur `/api/auth` (10 / 5 min), `/api/setup`, `/api/webhook/test`, `/api/photo`.
+- URLs photo signées HMAC (`PROTECT_UPLOADS=1` en production), en-têtes sécurité (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS` en HTTPS, `X-Frame-Options` avec `STRICT_FRAME_HEADERS=1`), CORS restreint par défaut.
+- Protection XSS sur l'affichage des appareils ; `cmd-done` scopé par `device_id`.
+- Rétention automatique des photos (`PHOTO_RETENTION_DAYS=30`).
+- `.gitignore` exclut `antivol.db*`, `uploads/`, `backups/`, `.venv/`, `.env`.
+- Production : `gunicorn.conf.py` (`gthread`, 1 worker / 8 threads pour SQLite) + `Dockerfile` + `docker-compose.yml` + `render.yaml` + `deploy/Caddyfile` + `deploy/nginx-antivol.conf` + `scripts/backup.py`.
 
 ## 8. État d'avancement
 
-✅ Fonctionnel et testé de bout en bout (scénario curl complet) : installation, code
-maître (bon/mauvais code), enregistrement appareil, position, photo, liste avec
-statistiques, commande sirène + polling, rejet de mauvais jeton, effacement des données,
-toutes les pages servies (200).
+✅ Fonctionnel et testé de bout en bout (y compris webhook Gmail local, signatures HMAC, URLs signées, rate limiting, santé `/healthz`, Gunicorn et sauvegarde à chaud).
+✅ Relais Gmail prêt (`integrations/google-apps-script-gmail.js`, `docs/WEBHOOK-GMAIL.md`, SMTP Gmail optionnel via env, bouton **Tester l'envoi** et journal dans le tableau de bord).
+✅ Déploiement production préparé (`gunicorn.conf.py`, `Procfile`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, `.env.example`, `deploy/Caddyfile`, `deploy/nginx-antivol.conf`, `scripts/backup.py`, `docs/DEPLOIEMENT.md`).
 
-⚠️ Limites connues : pas de suivi en arrière-plan profond (PWA ; iOS très restrictif),
-sirène soumise à la politique audio du navigateur, serveur de développement, données
-stockées dans le sandbox (faire un vrai déploiement pour la production).
+⚠️ Limites connues / action utilisateur restante :
+- Renseigner sa propre URL Gmail (Apps Script / Make / Zapier / n8n) ou variables `SMTP_*` et déployer sur Render / VPS HTTPS.
+- Pas de suivi en arrière-plan profond (PWA ; iOS très restrictif), sirène soumise à la politique audio du navigateur.
 
 ## 9. Feuille de route
 
-1. Configurer un scénario Make/Zapier → relais Gmail des photos (champ prévu dans le tableau de bord)
-2. Déploiement production (gunicorn, HTTPS, hébergement durable) + sauvegardes
+1. ✅ Intégration webhook Gmail complète (Apps Script gratuit, Make/Zapier/n8n, SMTP optionnel, test + journal) — reste à coller son URL personnelle
+2. ✅ Préparation déploiement production (gunicorn, Docker, Render, Caddy/Nginx HTTPS, durcissement sécurité, sauvegardes) — reste à choisir l'hébergeur
 3. Export PDF du journal des positions (preuve pour plainte)
-4. Capture silencieuse au déverrouillage (nécessitera une vraie applie Android)
+4. Capture silencieuse au déverrouillage (nécessitera une vraie appli Android)
 5. Projet annexe **« Bouclier de nuit »** (masquage sonore anti-tapage, bruit brun + journal de décibels) : demandé par l'utilisateur mais jamais construit
 6. ❌ Refusé : brouilleur Bluetooth / attaques contre les appareils du voisin (illégal)
 

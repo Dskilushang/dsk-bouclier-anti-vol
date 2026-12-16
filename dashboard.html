@@ -94,10 +94,27 @@
     align-items: center; justify-content: center; z-index: 60; padding: 20px; flex-direction: column; gap: 12px;
   }
   #lightbox img { max-width: 92vw; max-height: 78vh; border-radius: 12px; }
-  .webhook-row { display: flex; gap: 10px; }
-  .webhook-row input { flex: 1; }
+  .webhook-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .webhook-row input { flex: 1; min-width: 180px; }
+  .wh-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .wh-actions button { flex: 1; min-width: 130px; }
+  .wh-check { display: flex; align-items: center; gap: 8px; font-size: .82rem; color: #b9c8e6; margin: 10px 0 0; cursor: pointer; }
+  .wh-check input { width: auto; padding: 0; accent-color: #3884ff; }
+  .wh-msg { font-size: .82rem; margin-top: 9px; min-height: 1.1em; line-height: 1.45; }
+  .wh-msg.ok { color: #37d67a; }
+  .wh-msg.err { color: #ff8b9b; margin-top: 9px; }
+  .wh-logs { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid #1c2947; }
+  .wh-logs li { display: flex; justify-content: space-between; gap: 8px; font-size: .76rem; color: #8fa3c8; padding: 6px 0; border-bottom: 1px solid #152038; }
+  .wh-logs .ok { color: #37d67a; font-weight: 600; }
+  .wh-logs .ko { color: #ff8b9b; font-weight: 600; }
+  details.wh-guide { margin-top: 10px; font-size: .78rem; color: #8fa3c8; background: #0c1424; border: 1px solid #1e2c4a; border-radius: 10px; padding: 8px 12px; }
+  details.wh-guide summary { cursor: pointer; color: #cfe0ff; font-weight: 600; }
+  details.wh-guide p { margin-top: 7px; line-height: 1.55; }
+  details.wh-guide code { background: #14203a; padding: 1px 5px; border-radius: 5px; color: #9fc2ff; font-size: .74rem; }
   .muted { color: #5c6f93; font-size: .78rem; margin-top: 8px; line-height: 1.6; }
   .badge { font-size: .72rem; background: #1a2742; color: #8fb6ff; padding: 3px 9px; border-radius: 20px; }
+  .badge.ok { background: #123326; color: #37d67a; }
+  .badge.warn { background: #3b2d14; color: #ffb02e; }
 </style>
 </head>
 <body>
@@ -161,12 +178,29 @@
         <div class="gallery" id="photos"><div class="empty">Aucune photo.</div></div>
       </div>
       <div class="card">
-        <h2>Notifications par e-mail (Gmail)</h2>
-        <div class="webhook-row">
-          <input id="webhook" placeholder="https://hook… (Make / Zapier / n8n)">
+        <h2>Notifications par e-mail (Gmail) <span class="badge" id="whStatus">Non configuré</span></h2>
+        <label for="webhook">URL du webhook (Apps Script / Make / Zapier / n8n)</label>
+        <input id="webhook" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="webhookSecret">Secret HMAC optionnel (en-têtes X-Webhook-Secret / Signature)</label>
+        <input id="webhookSecret" type="password" placeholder="Optionnel — laissez vide pour conserver l'actuel">
+        <label class="wh-check">
+          <input type="checkbox" id="whIncludeImg" checked>
+          <span>Inclure la photo en base64 (pièce jointe Gmail)</span>
+        </label>
+        <div class="wh-actions">
           <button id="saveWebhook">Enregistrer</button>
+          <button class="ghost" id="testWebhook">Tester l'envoi</button>
         </div>
-        <p class="muted">Collez ici l'URL d'un scénario Make/Zapier qui envoie un e-mail vers votre Gmail à chaque photo. Sans cela, les photos apparaissent directement sur ce tableau de bord.</p>
+        <div class="wh-msg" id="whMsg"></div>
+        <ul class="wh-logs" id="whLogs"></ul>
+        <details class="wh-guide">
+          <summary>Guide rapide : relier à Gmail gratuitement</summary>
+          <p>
+            <b>Option 1 (gratuit, recommandé) — Google Apps Script :</b> copiez <code>integrations/google-apps-script-gmail.js</code> sur <b>script.google.com</b>, déployez en « Application Web » (accès : Tout le monde), puis collez l'URL <code>/exec</code> ci-dessus.<br>
+            <b>Option 2 — Make.com / Zapier / n8n :</b> créez un webhook HTTP POST qui lit <code>subject</code>, <code>timestamp_local</code>, <code>maps_url</code>, <code>url</code> et <code>image_base64</code>, puis envoie vers Gmail.<br>
+            <b>Option 3 — SMTP Gmail direct :</b> en production, définissez <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> (mot de passe d'application) et <code>SMTP_TO</code>. Voir <code>docs/WEBHOOK-GMAIL.md</code>.
+          </p>
+        </details>
       </div>
     </div>
   </div>
@@ -191,6 +225,9 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+));
 let PIN = localStorage.getItem("av_pin") || "";
 let devices = [], selected = null, locations = [], photos = [], centeredFor = null;
 
@@ -199,6 +236,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { lockGate("Code incorrect ou session expirée."); throw new Error("401"); }
+  if (r.status === 429) throw new Error(j.error || "Trop de requêtes, patientez.");
   if (!r.ok) throw new Error(j.error || "erreur");
   return j;
 }
@@ -212,6 +250,10 @@ function lockGate(msg) {
   PIN = "";
 }
 
+$("gatePin").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("gateBtn").click();
+});
+
 $("gateBtn").onclick = async () => {
   const pin = $("gatePin").value.trim();
   $("gateErr").textContent = "";
@@ -219,13 +261,19 @@ $("gateBtn").onclick = async () => {
   try {
     const st = await fetch("/api/status").then((r) => r.json());
     if (!st.setup) {
-      await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+      const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        $("gateErr").textContent = j.error || "Impossible de créer le code.";
+        return;
+      }
     } else {
       const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin }) });
-      const j = await r.json();
-      if (!j.ok) { $("gateErr").textContent = "Code incorrect."; return; }
+      if (r.status === 429) { $("gateErr").textContent = "Trop de tentatives, patientez quelques minutes."; return; }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) { $("gateErr").textContent = "Code incorrect."; return; }
     }
     PIN = pin;
     localStorage.setItem("av_pin", pin);
@@ -233,10 +281,51 @@ $("gateBtn").onclick = async () => {
   } catch { $("gateErr").textContent = "Serveur injoignable."; }
 };
 
+function renderWebhookLogs(logs) {
+  const box = $("whLogs");
+  if (!logs || !logs.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = logs.slice(0, 5).map((l) => {
+    const cls = l.ok ? "ok" : "ko";
+    const status = l.ok ? `OK (${l.status_code || 200})` : `Échec${l.status_code ? " (" + l.status_code + ")" : ""}`;
+    const detail = l.ok ? `${l.latency_ms || 0} ms` : esc(l.error || "erreur");
+    return `<li><span>${esc(fmt(l.ts))} · ${esc(l.channel)}/${esc(l.event)}</span><span class="${cls}" title="${detail}">${esc(status)}</span></li>`;
+  }).join("");
+}
+
+async function loadSettings() {
+  try {
+    const s = await api("/api/settings");
+    $("webhook").value = s.webhook || "";
+    $("whIncludeImg").checked = s.webhook_include_image !== false;
+    $("webhookSecret").value = "";
+    $("webhookSecret").placeholder = s.webhook_secret_set
+      ? "Secret enregistré (laisser vide pour conserver)"
+      : "Optionnel — laissez vide si non utilisé";
+    const badge = $("whStatus");
+    if (s.webhook && s.smtp_configured) {
+      badge.textContent = "Webhook + SMTP actifs";
+      badge.className = "badge ok";
+    } else if (s.webhook) {
+      badge.textContent = "Webhook configuré";
+      badge.className = "badge ok";
+    } else if (s.smtp_configured) {
+      badge.textContent = "SMTP Gmail actif";
+      badge.className = "badge ok";
+    } else {
+      badge.textContent = "Non configuré";
+      badge.className = "badge warn";
+    }
+    renderWebhookLogs(s.logs || []);
+  } catch {}
+}
+
 async function enter() {
   $("gate").style.display = "none";
   $("main").hidden = false;
-  api("/api/settings").then((s) => { $("webhook").value = s.webhook || ""; }).catch(() => {});
+  await loadSettings();
   await refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 }
@@ -341,6 +430,15 @@ async function refresh() {
       ]);
     } catch { return; }
     renderSelected();
+  } else {
+    locations = [];
+    photos = [];
+    MapView.setTrack([]);
+    MapView.setMarker(null);
+    $("mapMeta").textContent = "—";
+    $("photoCount").textContent = "0";
+    $("photos").innerHTML = `<div class="empty">Aucune photo.</div>`;
+    $("timeline").innerHTML = `<li class="empty">Aucun événement pour l'instant.</li>`;
   }
 }
 
@@ -366,10 +464,10 @@ function renderDevices() {
     return;
   }
   box.innerHTML = devices.map((d) => {
-    const cls = !d.last_ts ? "dead" : (Date.now() / 1000 - d.last_ts > 300 ? "old" : "");
-    return `<div class="dev ${d.device_id === selected ? "sel" : ""}" data-id="${d.device_id}">
-      <div class="n"><span class="sos ${cls}"></span>${d.name}</div>
-      <div class="m">Position : ${ago(d.last_ts)}<br>Batterie : ${d.battery != null ? d.battery + " %" : "—"} · ${d.photos} photo(s)</div>
+    const cls = !d.last_ts ? "dead" : (Date.now() - d.last_ts > 300000 ? "old" : "");
+    return `<div class="dev ${d.device_id === selected ? "sel" : ""}" data-id="${esc(d.device_id)}">
+      <div class="n"><span class="sos ${cls}"></span>${esc(d.name)}</div>
+      <div class="m">Position : ${ago(d.last_ts)}<br>Batterie : ${d.battery != null ? esc(d.battery) + " %" : "—"} · ${Number(d.photos) || 0} photo(s)</div>
     </div>`;
   }).join("");
   box.querySelectorAll(".dev").forEach((el) => {
@@ -442,7 +540,7 @@ $("cDelete").onclick = () => {
   if (!selected) return;
   if (!confirm("Supprimer définitivement cet appareil et toutes ses données ?")) return;
   api("/api/devices/" + selected, { method: "DELETE" })
-    .then(() => { selected = null; refresh(); })
+    .then(() => { selected = null; centeredFor = null; refresh(); })
     .catch((e) => alert("Erreur : " + e.message));
 };
 
@@ -451,10 +549,39 @@ $("btnApp").onclick = () => window.open("/app", "_blank");
 $("btnLogout").onclick = () => lockGate("");
 $("lbClose").onclick = () => $("lightbox").style.display = "none";
 $("lightbox").onclick = (e) => { if (e.target.id === "lightbox") $("lightbox").style.display = "none"; };
-$("saveWebhook").onclick = () => {
-  api("/api/settings", { method: "POST", body: JSON.stringify({ webhook: $("webhook").value }) })
-    .then(() => alert("Enregistré."))
-    .catch((e) => alert("Erreur : " + e.message));
+$("saveWebhook").onclick = async () => {
+  const msg = $("whMsg");
+  msg.className = "wh-msg";
+  msg.textContent = "Enregistrement…";
+  const body = {
+    webhook: $("webhook").value.trim(),
+    webhook_include_image: $("whIncludeImg").checked,
+  };
+  const sec = $("webhookSecret").value.trim();
+  if (sec) body.webhook_secret = sec;
+  try {
+    await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+    msg.className = "wh-msg ok";
+    msg.textContent = "Configuration enregistrée.";
+    await loadSettings();
+  } catch (e) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Erreur : " + e.message;
+  }
+};
+$("testWebhook").onclick = async () => {
+  const msg = $("whMsg");
+  msg.className = "wh-msg";
+  msg.textContent = "Envoi du test en cours…";
+  try {
+    const r = await api("/api/webhook/test", { method: "POST", body: JSON.stringify({}) });
+    msg.className = "wh-msg ok";
+    msg.textContent = `Test réussi (HTTP ${r.status_code || 200}, ${r.latency_ms || 0} ms). Vérifiez votre boîte Gmail.`;
+  } catch (e) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Échec du test : " + e.message;
+  }
+  loadSettings();
 };
 
 (async function boot() {

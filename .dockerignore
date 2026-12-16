@@ -1,0 +1,14 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+antivol.db
+antivol.db-wal
+antivol.db-shm
+uploads
+backups
+.env
+docs
+integrations
+deploy
