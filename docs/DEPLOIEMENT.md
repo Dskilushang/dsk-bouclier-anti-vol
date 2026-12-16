@@ -8,7 +8,22 @@ mode `gthread` avec 1 worker et 8 threads pour respecter la concurrence SQLite).
 
 ---
 
-## Option 1 — Render.com (la plus simple)
+## Option 0 — Render Free + Turso (100 % gratuit, SANS carte bancaire, persistant)
+
+Recommandé si vous n'avez pas de carte bancaire internationale :
+- **Render Web Service (Free)** : HTTPS automatique, **ne passez pas par Blueprint**.
+  - Build : `pip install -r requirements.txt`
+  - Start : `gunicorn -c gunicorn.conf.py app:app`
+- **Turso (Free)** : 5 Go SQLite gratuits sans carte. Créez une base `bouclier-anti-vol`,
+  générez un token puis ajoutez dans Render → **Environment** :
+  - `TURSO_DATABASE_URL` (`libsql://...turso.io`)
+  - `TURSO_AUTH_TOKEN` (votre token secret)
+- Vérifiez sur `/healthz` : `"storage": "turso"` confirme que la base et les photos
+  (`photo_blobs`) survivent aux redémarrages et redéploiements Render !
+
+---
+
+## Option 1 — Render.com (la plus simple, avec disque payant)
 
 Le dépôt inclut un fichier [`render.yaml`](../render.yaml) prêt à l'emploi :
 
