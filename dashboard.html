@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0e1a">
+<title>Tableau de bord · Bouclier Anti-Vol</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #0a0e1a; color: #e8edf7; font-family: system-ui, -apple-system, sans-serif;
+    padding: 20px; min-height: 100vh;
+  }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(135deg,#3884ff,#1e50b4);
+    display: flex; align-items: center; justify-content: center; font-size: 22px; flex: none;
+  }
+  h1 { font-size: 1.35rem; }
+  .sub { color: #8fa3c8; font-size: .85rem; }
+  .card {
+    background: #111a2e; border: 1px solid #1e2c4a; border-radius: 16px; padding: 18px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: .95rem; margin-bottom: 12px; color: #cfe0ff; letter-spacing: .2px; }
+  label { display: block; font-size: .82rem; color: #8fa3c8; margin: 10px 0 5px; }
+  input {
+    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #2a3c63;
+    background: #0c1424; color: #fff; font-size: .95rem; outline: none;
+  }
+  input:focus { border-color: #3884ff; }
+  button {
+    padding: 11px 18px; border: 0; border-radius: 12px; font-size: .92rem; font-weight: 600;
+    background: #3884ff; color: #fff; cursor: pointer;
+  }
+  button:active { transform: scale(.97); }
+  button.warn { background: #41222b; color: #ff8b9b; }
+  button.ghost { background: #1a2742; color: #b9c8e6; }
+  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .devices { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .dev {
+    background: #111a2e; border: 1px solid #1e2c4a; border-radius: 14px; padding: 13px 16px;
+    cursor: pointer; min-width: 190px; transition: border-color .15s;
+  }
+  .dev.sel { border-color: #3884ff; background: #14203a; }
+  .dev .n { font-weight: 700; font-size: .95rem; display: flex; align-items: center; gap: 8px; }
+  .dev .m { font-size: .76rem; color: #7e92b8; margin-top: 5px; line-height: 1.5; }
+  .sos { width: 9px; height: 9px; border-radius: 50%; background: #37d67a; }
+  .sos.old { background: #ffb02e; }
+  .sos.dead { background: #ff5c6c; }
+  #map {
+    height: 400px; background: #0c1424; border-radius: 13px; overflow: hidden; position: relative;
+    cursor: grab; touch-action: none; user-select: none;
+  }
+  #map:active { cursor: grabbing; }
+  #map .tile { position: absolute; width: 256px; height: 256px; pointer-events: none; }
+  #map .ovl { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #map .marker {
+    position: absolute; width: 18px; height: 18px; border-radius: 50%;
+    background: #3884ff; border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.6); pointer-events: none;
+  }
+  #map .acc {
+    position: absolute; border-radius: 50%; background: rgba(56,132,255,.15);
+    border: 1px solid rgba(56,132,255,.45); pointer-events: none;
+  }
+  #map .attr {
+    position: absolute; right: 6px; bottom: 4px; font-size: .66rem; color: #22314e;
+    background: rgba(255,255,255,.55); padding: 1px 6px; border-radius: 6px; pointer-events: none;
+  }
+  .map-ctl { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+  .map-ctl button { width: 38px; height: 38px; padding: 0; font-size: 1.15rem; border-radius: 10px; background: #111a2e; color: #cfe0ff; border: 1px solid #23365e; }
+  .cmds { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .cmds button { width: 100%; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .gallery img {
+    width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; cursor: zoom-in;
+    border: 1px solid #23365e; background: #0c1424;
+  }
+  .empty { color: #5c6f93; font-size: .85rem; padding: 14px 0; text-align: center; }
+  #timeline { list-style: none; }
+  #timeline li { padding: 8px 0; border-bottom: 1px solid #1c2947; font-size: .86rem; display: flex; gap: 10px; }
+  #timeline .t { color: #7e92b8; font-size: .78rem; min-width: 132px; }
+  .tips { font-size: .85rem; color: #a9b9d8; line-height: 1.75; }
+  .tips b { color: #cfe0ff; }
+  .err { color: #ff8b9b; font-size: .87rem; margin-top: 10px; min-height: 1em; }
+  #gate {
+    max-width: 400px; margin: 12vh auto; background: #111a2e; border: 1px solid #1e2c4a;
+    border-radius: 18px; padding: 26px;
+  }
+  #gate h2 { margin-bottom: 6px; }
+  #lightbox {
+    position: fixed; inset: 0; background: rgba(4,7,14,.92); display: none;
+    align-items: center; justify-content: center; z-index: 60; padding: 20px; flex-direction: column; gap: 12px;
+  }
+  #lightbox img { max-width: 92vw; max-height: 78vh; border-radius: 12px; }
+  .webhook-row { display: flex; gap: 10px; }
+  .webhook-row input { flex: 1; }
+  .muted { color: #5c6f93; font-size: .78rem; margin-top: 8px; line-height: 1.6; }
+  .badge { font-size: .72rem; background: #1a2742; color: #8fb6ff; padding: 3px 9px; border-radius: 20px; }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h2 id="gateTitle">🛡️ Bouclier Anti-Vol</h2>
+  <p class="sub" id="gateSub">Créez votre code maître pour protéger l'accès au tableau de bord.</p>
+  <label>Code maître (4 chiffres minimum)</label>
+  <input id="gatePin" type="password" inputmode="numeric" placeholder="••••">
+  <button id="gateBtn" style="width:100%; margin-top:14px;">Continuer</button>
+  <div class="err" id="gateErr"></div>
+</div>
+
+<div id="main" hidden>
+  <header>
+    <div class="logo">🛡️</div>
+    <div>
+      <h1>Bouclier Anti-Vol</h1>
+      <div class="sub">Localisation en direct · photos · commandes à distance</div>
+    </div>
+    <div style="margin-left:auto; display:flex; gap:9px;">
+      <button class="ghost" id="btnApp">📱 Ouvrir l'appli téléphone</button>
+      <button class="warn" id="btnLogout">Verrouiller</button>
+    </div>
+  </header>
+
+  <div class="devices" id="devices"></div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Position <span class="badge" id="mapMeta">—</span></h2>
+        <div id="map">
+          <div class="map-ctl">
+            <button id="zIn">+</button>
+            <button id="zOut">−</button>
+            <button id="zRecenter">◎</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Journal récent</h2>
+        <ul id="timeline"><li class="empty">Aucun événement pour l'instant.</li></ul>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Commandes à distance</h2>
+        <div class="cmds">
+          <button id="cPhoto">📸 Photo maintenant</button>
+          <button id="cSiren">🔊 Sirène (30 s)</button>
+          <button id="cLock">🔒 Verrouiller l'appli</button>
+          <button id="cPing">📡 Actualiser la position</button>
+          <button id="cWipe" class="warn">🧹 Effacer les données</button>
+          <button id="cDelete" class="warn">🗑️ Supprimer l'appareil</button>
+        </div>
+        <p class="muted">« Effacer les données » supprime immédiatement toutes les photos et positions enregistrées sur le serveur — utile s'il y a des images compromettantes.</p>
+      </div>
+      <div class="card">
+        <h2>Photos du téléphone <span class="badge" id="photoCount">0</span></h2>
+        <div class="gallery" id="photos"><div class="empty">Aucune photo.</div></div>
+      </div>
+      <div class="card">
+        <h2>Notifications par e-mail (Gmail)</h2>
+        <div class="webhook-row">
+          <input id="webhook" placeholder="https://hook… (Make / Zapier / n8n)">
+          <button id="saveWebhook">Enregistrer</button>
+        </div>
+        <p class="muted">Collez ici l'URL d'un scénario Make/Zapier qui envoie un e-mail vers votre Gmail à chaque photo. Sans cela, les photos apparaissent directement sur ce tableau de bord.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Conseils anti-vol (à faire maintenant, avant un vol)</h2>
+    <div class="tips">
+      <b>1. Activez la protection de réinitialisation (anti-reset) d'Android :</b> Réglages → Comptes → ajoutez votre compte Google et activez le code d'écran. Après un vol, le voleur qui réinitialise le téléphone devra saisir VOTRE compte Google pour le réutiliser — le téléphone lui est alors inutilisable. C'est la fonctionnalité « FRP » déjà intégrée à Android.<br>
+      <b>2. Activez « Localiser mon appareil » :</b> Réglages → Google → Localiser mon appareil (ou l'appli « Find My Device »). Cela permet de localiser et d'effacer TOUT le téléphone à distance, même après une réinitialisation partielle.<br>
+      <b>3. Verrouillage SIM :</b> activez le code PIN de la carte SIM pour empêcher l'usage de vos forfaits.<br>
+      <b>4. Notez l'IMEI :</b> composez <b>*#06#</b> et notez le numéro — indispensable pour le dépôt de plainte et le blocage opérateur.<br>
+      <b>5. Utilisez cet outil uniquement sur votre propre téléphone ou avec l'accord de son propriétaire.</b>
+    </div>
+  </div>
+</div>
+
+<div id="lightbox">
+  <img id="lbImg" alt="photo">
+  <div class="sub" id="lbMeta"></div>
+  <button class="ghost" id="lbClose">Fermer</button>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let PIN = localStorage.getItem("av_pin") || "";
+let devices = [], selected = null, locations = [], photos = [], centeredFor = null;
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ "Content-Type": "application/json", "X-Pin": PIN }, opts.headers || {});
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { lockGate("Code incorrect ou session expirée."); throw new Error("401"); }
+  if (!r.ok) throw new Error(j.error || "erreur");
+  return j;
+}
+
+/* ---------- Gate ---------- */
+function lockGate(msg) {
+  $("main").hidden = true;
+  $("gate").style.display = "block";
+  $("gateErr").textContent = msg || "";
+  localStorage.removeItem("av_pin");
+  PIN = "";
+}
+
+$("gateBtn").onclick = async () => {
+  const pin = $("gatePin").value.trim();
+  $("gateErr").textContent = "";
+  if (pin.length < 4) { $("gateErr").textContent = "4 caractères minimum."; return; }
+  try {
+    const st = await fetch("/api/status").then((r) => r.json());
+    if (!st.setup) {
+      await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }) });
+    } else {
+      const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }) });
+      const j = await r.json();
+      if (!j.ok) { $("gateErr").textContent = "Code incorrect."; return; }
+    }
+    PIN = pin;
+    localStorage.setItem("av_pin", pin);
+    enter();
+  } catch { $("gateErr").textContent = "Serveur injoignable."; }
+};
+
+async function enter() {
+  $("gate").style.display = "none";
+  $("main").hidden = false;
+  api("/api/settings").then((s) => { $("webhook").value = s.webhook || ""; }).catch(() => {});
+  await refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+}
+
+/* ---------- Map ---------- */
+const MapView = (() => {
+  const el = $("map");
+  let lat = 12, lng = 0, zoom = 4, marker = null, track = [];
+  const project = (la, lo, z) => {
+    const s = 256 * 2 ** z;
+    return {
+      x: (lo + 180) / 360 * s,
+      y: (1 - Math.log(Math.tan(la * Math.PI / 180) + 1 / Math.cos(la * Math.PI / 180)) / Math.PI) / 2 * s,
+    };
+  };
+  const unproject = (x, y, z) => {
+    const s = 256 * 2 ** z;
+    const lo = x / s * 360 - 180;
+    const n = Math.PI - 2 * Math.PI * y / s;
+    const la = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { la, lo };
+  };
+  function render() {
+    const w = el.clientWidth, h = el.clientHeight;
+    if (!w || !h) return;
+    const c = project(lat, lng, zoom);
+    const x0 = c.x - w / 2, y0 = c.y - h / 2, n = 2 ** zoom;
+    let html = "";
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + h) / 256); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + w) / 256); tx++) {
+        const wx = ((tx % n) + n) % n;
+        html += `<img class="tile" src="https://tile.openstreetmap.org/${zoom}/${wx}/${ty}.png" style="left:${tx * 256 - x0}px;top:${ty * 256 - y0}px">`;
+      }
+    }
+    let d = "";
+    track.forEach((p, i) => {
+      const q = project(p.lat, p.lng, zoom);
+      d += (i ? "L" : "M") + (q.x - x0).toFixed(1) + " " + (q.y - y0).toFixed(1) + " ";
+    });
+    if (d) html += `<svg class="ovl" width="${w}" height="${h}"><path d="${d}" fill="none" stroke="#ffb02e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+    if (marker && marker.lat != null) {
+      const m = project(marker.lat, marker.lng, zoom);
+      if (marker.acc) {
+        const e = project(marker.lat, marker.lng + marker.acc / (111320 * Math.max(0.1, Math.cos(marker.lat * Math.PI / 180))), zoom);
+        const r = Math.min(el.clientWidth, Math.max(10, Math.abs(e.x - m.x)));
+        html += `<div class="acc" style="left:${m.x - x0 - r}px;top:${m.y - y0 - r}px;width:${r * 2}px;height:${r * 2}px"></div>`;
+      }
+      html += `<div class="marker" style="left:${m.x - x0 - 9}px;top:${m.y - y0 - 9}px"></div>`;
+    }
+    html += `<div class="attr">© OpenStreetMap</div>`;
+    el.innerHTML = html + `<div class="map-ctl"><button id="zIn">+</button><button id="zOut">−</button><button id="zRecenter">◎</button></div>`;
+    bindCtl();
+  }
+  function bindCtl() {
+    $("zIn").onclick = (e) => { e.stopPropagation(); setZoom(zoom + 1); };
+    $("zOut").onclick = (e) => { e.stopPropagation(); setZoom(zoom - 1); };
+    $("zRecenter").onclick = (e) => {
+      e.stopPropagation();
+      if (marker) { lat = marker.lat; lng = marker.lng; zoom = 16; render(); }
+    };
+  }
+  function setZoom(z) { zoom = Math.max(2, Math.min(18, z)); render(); }
+  let dragging = false, lx = 0, ly = 0;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.tagName === "BUTTON") return;
+    dragging = true; lx = e.clientX; ly = e.clientY;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const c = project(lat, lng, zoom);
+    const p = unproject(c.x - (e.clientX - lx), c.y - (e.clientY - ly), zoom);
+    lat = Math.max(-85, Math.min(85, p.la)); lng = p.lo;
+    lx = e.clientX; ly = e.clientY;
+    render();
+  });
+  el.addEventListener("pointerup", () => dragging = false);
+  el.addEventListener("pointercancel", () => dragging = false);
+  el.addEventListener("wheel", (e) => { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+  return {
+    setView(la, lo, z) { if (z) zoom = z; lat = la; lng = lo; render(); },
+    setMarker(m) { marker = m; render(); },
+    setTrack(t) { track = t; render(); },
+    render,
+  };
+})();
+
+/* ---------- Data ---------- */
+async function refresh() {
+  try {
+    devices = await api("/api/devices");
+  } catch { return; }
+  renderDevices();
+  if (selected && !devices.find((d) => d.device_id === selected)) selected = null;
+  if (!selected && devices.length) selected = devices[devices.length - 1].device_id;
+  if (selected) {
+    try {
+      [locations, photos] = await Promise.all([
+        api("/api/locations/" + selected),
+        api("/api/photos/" + selected),
+      ]);
+    } catch { return; }
+    renderSelected();
+  }
+}
+
+function ago(ts) {
+  if (!ts) return "jamais";
+  const s = Math.max(0, (Date.now() - ts) / 1000);
+  if (s < 90) return "à l'instant";
+  if (s < 3600) return "il y a " + Math.round(s / 60) + " min";
+  if (s < 86400) return "il y a " + Math.round(s / 3600) + " h";
+  return "il y a " + Math.round(s / 86400) + " j";
+}
+
+function fmt(ts) {
+  return new Date(ts).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function renderDevices() {
+  const box = $("devices");
+  if (!devices.length) {
+    box.innerHTML = `<div class="card" style="width:100%"><h2>Aucun téléphone protégé</h2>
+      <p class="muted">Ouvrez l'application sur le téléphone à protéger (bouton « Ouvrir l'appli téléphone »),
+      puis entrez votre code maître pour l'activer. L'appareil apparaîtra ici.</p></div>`;
+    return;
+  }
+  box.innerHTML = devices.map((d) => {
+    const cls = !d.last_ts ? "dead" : (Date.now() / 1000 - d.last_ts > 300 ? "old" : "");
+    return `<div class="dev ${d.device_id === selected ? "sel" : ""}" data-id="${d.device_id}">
+      <div class="n"><span class="sos ${cls}"></span>${d.name}</div>
+      <div class="m">Position : ${ago(d.last_ts)}<br>Batterie : ${d.battery != null ? d.battery + " %" : "—"} · ${d.photos} photo(s)</div>
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".dev").forEach((el) => {
+    el.onclick = () => { selected = el.dataset.id; refresh(); };
+  });
+}
+
+function renderSelected() {
+  const dev = devices.find((d) => d.device_id === selected);
+  if (!dev) return;
+  const locs = locations.slice().reverse();
+  MapView.setTrack(locs);
+  if (dev.last_lat != null) {
+    MapView.setMarker({ lat: dev.last_lat, lng: dev.last_lng, acc: locs.length ? locs[locs.length - 1].acc : null });
+    if (centeredFor !== selected) {
+      MapView.setView(dev.last_lat, dev.last_lng, 16);
+      centeredFor = selected;
+    }
+    $("mapMeta").textContent = dev.name + " · " + ago(dev.last_ts) +
+      (locs.length && locs[locs.length - 1].acc ? " · ±" + Math.round(locs[locs.length - 1].acc) + " m" : "");
+  } else {
+    MapView.setMarker(null);
+    $("mapMeta").textContent = dev.name + " · aucune position";
+  }
+
+  const gal = $("photos");
+  $("photoCount").textContent = photos.length;
+  gal.innerHTML = photos.length
+    ? photos.map((p, i) => `<img src="${p.url}" data-i="${i}" loading="lazy" alt="photo">`).join("")
+    : `<div class="empty">Aucune photo.</div>`;
+  gal.querySelectorAll("img").forEach((img) => {
+    img.onclick = () => {
+      const p = photos[+img.dataset.i];
+      $("lbImg").src = p.url;
+      $("lbMeta").textContent = (p.auto ? "Capture automatique" : "Capture manuelle") + " · " + fmt(p.ts) +
+        (p.lat != null ? " · " + p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "");
+      $("lightbox").style.display = "flex";
+    };
+  });
+
+  const events = [
+    ...locations.map((l) => ({ ts: l.ts, icon: "📍", txt: "Position enregistrée · ±" + Math.round(l.acc || 0) + " m" + (l.battery != null ? " · batterie " + l.battery + " %" : "") })),
+    ...photos.map((p) => ({ ts: p.ts, icon: "📷", txt: (p.auto ? "Photo automatique" : "Photo à la demande") })),
+  ].sort((a, b) => b.ts - a.ts).slice(0, 25);
+  $("timeline").innerHTML = events.length
+    ? events.map((e) => `<li><span class="t">${fmt(e.ts)}</span><span>${e.icon} ${e.txt}</span></li>`).join("")
+    : `<li class="empty">Aucun événement pour l'instant.</li>`;
+}
+
+/* ---------- Commands ---------- */
+function sendCmd(command, label) {
+  if (!selected) return;
+  if (!confirm(label)) return;
+  api("/api/cmd", { method: "POST", body: JSON.stringify({ device_id: selected, command }) })
+    .then(() => refresh())
+    .catch((e) => alert("Erreur : " + e.message));
+}
+$("cPhoto").onclick = () => sendCmd("photo", "Prendre une photo maintenant ?");
+$("cSiren").onclick = () => sendCmd("siren", "Déclencher la sirène pendant 30 secondes ?");
+$("cLock").onclick = () => sendCmd("lock", "Verrouiller l'application du téléphone ?");
+$("cPing").onclick = () => sendCmd("ping", "Demander la position actuelle ?");
+$("cWipe").onclick = () => {
+  if (!selected) return;
+  if (!confirm("EFFACER définitivement toutes les photos et positions de cet appareil sur le serveur ?")) return;
+  api("/api/data/" + selected, { method: "DELETE" })
+    .then(() => { alert("Données effacées."); refresh(); })
+    .catch((e) => alert("Erreur : " + e.message));
+};
+$("cDelete").onclick = () => {
+  if (!selected) return;
+  if (!confirm("Supprimer définitivement cet appareil et toutes ses données ?")) return;
+  api("/api/devices/" + selected, { method: "DELETE" })
+    .then(() => { selected = null; refresh(); })
+    .catch((e) => alert("Erreur : " + e.message));
+};
+
+/* ---------- Misc ---------- */
+$("btnApp").onclick = () => window.open("/app", "_blank");
+$("btnLogout").onclick = () => lockGate("");
+$("lbClose").onclick = () => $("lightbox").style.display = "none";
+$("lightbox").onclick = (e) => { if (e.target.id === "lightbox") $("lightbox").style.display = "none"; };
+$("saveWebhook").onclick = () => {
+  api("/api/settings", { method: "POST", body: JSON.stringify({ webhook: $("webhook").value }) })
+    .then(() => alert("Enregistré."))
+    .catch((e) => alert("Erreur : " + e.message));
+};
+
+(async function boot() {
+  const st = await fetch("/api/status").then((r) => r.json()).catch(() => null);
+  if (!st) { $("gateErr").textContent = "Serveur injoignable."; return; }
+  $("gateTitle").textContent = st.setup ? "🛡️ Verrouillage" : "🛡️ Bouclier Anti-Vol";
+  $("gateSub").textContent = st.setup
+    ? "Entrez votre code maître pour accéder au tableau de bord."
+    : "Créez votre code maître pour protéger l'accès au tableau de bord.";
+  if (st.setup && PIN) {
+    try {
+      const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: PIN }) });
+      const j = await r.json();
+      if (j.ok) { enter(); return; }
+    } catch {}
+    lockGate("");
+    return;
+  }
+  $("gate").style.display = "block";
+})();
+</script>
+</body>
+</html>

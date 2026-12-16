@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e1a">
+<title>Bouclier Anti-Vol</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #0a0e1a; color: #e8edf7; font-family: system-ui, -apple-system, sans-serif;
+    min-height: 100vh; padding: 16px;
+  }
+  h1 { font-size: 1.35rem; display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg,#3884ff,#1e50b4);
+    display: flex; align-items: center; justify-content: center; font-size: 20px; flex: none;
+  }
+  .sub { color: #8fa3c8; font-size: .85rem; margin: 6px 0 18px; }
+  .card {
+    background: #111a2e; border: 1px solid #1e2c4a; border-radius: 16px; padding: 16px; margin-bottom: 14px;
+  }
+  label { display: block; font-size: .82rem; color: #8fa3c8; margin: 10px 0 5px; }
+  input {
+    width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid #2a3c63;
+    background: #0c1424; color: #fff; font-size: 1rem; outline: none;
+  }
+  input:focus { border-color: #3884ff; }
+  button {
+    width: 100%; padding: 15px; border: 0; border-radius: 13px; font-size: 1.02rem; font-weight: 600;
+    background: #3884ff; color: #fff; cursor: pointer; margin-top: 14px;
+  }
+  button:active { transform: scale(.98); }
+  button.warn { background: #41222b; color: #ff8b9b; }
+  button.ghost { background: #1a2742; color: #b9c8e6; }
+  .status {
+    display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 14px;
+    background: #14203a; border: 1px solid #23365e; margin-bottom: 12px;
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #37d67a; flex: none;
+         animation: pulse 1.6s infinite; }
+  .dot.off { background: #ff5c6c; animation: none; }
+  .dot.amber { background: #ffb02e; animation: none; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(55,214,122,.5);} 60% { box-shadow: 0 0 0 9px rgba(55,214,122,0);} }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: #0c1424; border-radius: 12px; padding: 11px 13px; }
+  .stat .v { font-size: 1.05rem; font-weight: 700; margin-top: 2px; word-break: break-all; }
+  .stat .k { font-size: .72rem; color: #7e92b8; text-transform: uppercase; letter-spacing: .4px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; }
+  .row + .row { border-top: 1px solid #1c2947; }
+  .row .t { font-size: .92rem; }
+  .row .d { font-size: .76rem; color: #7e92b8; margin-top: 2px; }
+  .switch { position: relative; width: 52px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .track {
+    position: absolute; inset: 0; border-radius: 30px; background: #26354f; transition: .25s; cursor: pointer;
+  }
+  .track::before {
+    content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; top: 4px; left: 4px; transition: .25s;
+  }
+  .switch input:checked + .track { background: #3884ff; }
+  .switch input:checked + .track::before { transform: translateX(22px); }
+  .note { font-size: .78rem; color: #7e92b8; line-height: 1.55; margin-top: 10px; }
+  .err { color: #ff8b9b; font-size: .85rem; margin-top: 10px; min-height: 1em; }
+  #lock, #wiped {
+    position: fixed; inset: 0; background: #0a0e1a; z-index: 50; display: none;
+    flex-direction: column; align-items: center; justify-content: center; padding: 26px; text-align: center;
+  }
+  #lock h2, #wiped h2 { margin-bottom: 10px; font-size: 1.3rem; }
+  #lock .box, #wiped .box { width: 100%; max-width: 340px; }
+  .cam-on {
+    position: fixed; top: 10px; right: 10px; background: rgba(255,60,80,.92); color: #fff;
+    font-size: .72rem; font-weight: 700; padding: 6px 11px; border-radius: 20px; display: none; z-index: 40;
+    align-items: center; gap: 6px;
+  }
+  .cam-on .rdot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pulse2 1s infinite; }
+  @keyframes pulse2 { 50% { opacity: .25; } }
+  video { display: none; }
+  .foot { text-align: center; font-size: .72rem; color: #5c6f93; padding: 18px 0 8px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<div id="register">
+  <h1><span class="logo">🛡️</span> Bouclier Anti-Vol</h1>
+  <p class="sub">Protégez ce téléphone contre le vol. Enregistrez-le pour activer la localisation, les photos du voleur et les commandes à distance.</p>
+  <div class="card">
+    <label>Nom de l'appareil</label>
+    <input id="devName" placeholder="Téléphone de Awa" value="">
+    <label>Code maître (celui du tableau de bord)</label>
+    <input id="devPin" type="password" inputmode="numeric" placeholder="••••">
+    <button id="btnRegister">Activer la protection</button>
+    <div class="err" id="regErr"></div>
+    <p class="note">Ce code est celui que vous créez sur le tableau de bord. Il sert à verrouiller l'application et à autoriser l'appareil. À utiliser uniquement sur votre propre téléphone ou avec l'accord de son propriétaire.</p>
+  </div>
+  <div class="card">
+    <div class="row">
+      <div><div class="t">J'ai déjà protégé ce téléphone</div><div class="d">Reprendre le suivi avec la configuration existante</div></div>
+      <button class="ghost" id="btnResume" style="width:auto; margin:0; padding:10px 18px;">Reprendre</button>
+    </div>
+  </div>
+</div>
+
+<div id="track" hidden>
+  <h1><span class="logo">🛡️</span> Protection active</h1>
+  <p class="sub" id="devLabel"></p>
+
+  <div class="status"><span class="dot" id="gpsDot"></span><div><div class="t" id="gpsText">Localisation en cours…</div></div></div>
+  <div class="status"><span class="dot off" id="camDot"></span><div><div class="t" id="camText">Caméra de veille désactivée</div></div></div>
+
+  <div class="grid2" style="margin-bottom:14px;">
+    <div class="stat"><div class="k">Batterie</div><div class="v" id="battery">—</div></div>
+    <div class="stat"><div class="k">Dernière synchro</div><div class="v" id="lastSync">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><div class="t">Caméra de veille</div><div class="d">Prend une photo toutes les 2 min et à chaque commande</div></div>
+      <label class="switch"><input type="checkbox" id="camToggle"><span class="track"></span></label>
+    </div>
+    <div class="row">
+      <div><div class="t">Garder l'écran allumé</div><div class="d">Recommandé quand le téléphone est en veille de suivi</div></div>
+      <label class="switch"><input type="checkbox" id="wakeToggle"><span class="track"></span></label>
+    </div>
+    <div class="row">
+      <div><div class="t">Envoyer une photo maintenant</div><div class="d">Capture immédiate vers le tableau de bord</div></div>
+      <button class="ghost" id="btnSnap" style="width:auto; margin:0; padding:10px 18px;">📸</button>
+    </div>
+  </div>
+
+  <button class="warn" id="btnWipe">Effacer les données de l'application</button>
+  <button class="ghost" id="btnLock">Verrouiller l'application</button>
+  <p class="note">En cas de vol : ouvrez le tableau de bord depuis n'importe quel navigateur pour voir la position et les photos en direct, déclencher la sirène ou effacer les données.</p>
+</div>
+
+<div id="lock">
+  <h2>🔒 Application verrouillée</h2>
+  <p class="sub">Entrez le code maître pour utiliser cette application.</p>
+  <div class="box">
+    <input id="unlockPin" type="password" inputmode="numeric" placeholder="Code maître">
+    <button id="btnUnlock">Déverrouiller</button>
+    <div class="err" id="unlockErr"></div>
+  </div>
+</div>
+
+<div id="wiped">
+  <h2>🧹 Données effacées</h2>
+  <p class="sub">Les données locales de l'application ont été supprimées. Pour effacer aussi les photos et positions enregistrées sur le serveur, utilisez le bouton « Effacer les données » du tableau de bord.</p>
+  <div class="box">
+    <button id="btnReconfig">Configurer à nouveau</button>
+  </div>
+</div>
+
+<div class="cam-on" id="camBadge"><span class="rdot"></span> CAMÉRA ACTIVE</div>
+<video id="video" autoplay playsinline muted></video>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  deviceId: localStorage.getItem("av_device_id"),
+  token: localStorage.getItem("av_token"),
+  name: localStorage.getItem("av_name"),
+  watchId: null, camStream: null, camTimer: null, wakeLock: null,
+  lastSend: 0, lastFix: null, sirenUntil: 0,
+};
+
+function api(path, opts = {}) {
+  opts.headers = Object.assign({ "Content-Type": "application/json",
+    "X-Device": state.deviceId || "", "X-Token": state.token || "" }, opts.headers || {});
+  return fetch(path, opts).then(async (r) => {
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "erreur réseau");
+    return j;
+  });
+}
+
+function show(id) {
+  ["register", "track", "lock", "wiped"].forEach((s) => {
+    $(s).style.display = s === id ? (s === "register" || s === "track" ? "block" : "flex") : "none";
+  });
+}
+
+function fmtTime(ts) {
+  if (!ts) return "—";
+  return new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/* ---------- Registration ---------- */
+$("btnRegister").onclick = async () => {
+  const pin = $("devPin").value.trim();
+  const name = $("devName").value.trim() || "Telephone";
+  $("regErr").textContent = "";
+  try {
+    const auth = await api("/api/auth", { method: "POST", body: JSON.stringify({ pin }) });
+    if (!auth.ok) throw new Error("code incorrect");
+    localStorage.removeItem("av_device_id"); localStorage.removeItem("av_token");
+    state.deviceId = ""; state.token = "";
+    const reg = await api("/api/devices", {
+      method: "POST",
+      headers: { "X-Pin": pin },
+      body: JSON.stringify({ name }),
+    });
+    state.deviceId = reg.device_id; state.token = reg.token; state.name = reg.name;
+    localStorage.setItem("av_device_id", state.deviceId);
+    localStorage.setItem("av_token", state.token);
+    localStorage.setItem("av_name", state.name);
+    startTracking();
+  } catch (e) {
+    $("regErr").textContent = e.message === "code incorrect"
+      ? "Code maître incorrect."
+      : "Erreur : " + e.message + " (vérifiez le tableau de bord et le code)";
+  }
+};
+
+$("btnResume").onclick = () => {
+  if (state.deviceId && state.token) startTracking();
+  else {
+    $("regErr").textContent = "Aucune configuration trouvée sur ce téléphone, activez la protection.";
+  }
+};
+
+$("btnReconfig").onclick = () => location.reload();
+
+/* ---------- Tracking ---------- */
+function startTracking() {
+  if (state.started) return;
+  state.started = true;
+  show("track");
+  $("devLabel").textContent = state.name + " · protégé";
+  if (state.watchId == null) {
+    state.watchId = navigator.geolocation.watchPosition(onFix, onGeoErr,
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  }
+  setInterval(pollCmds, 5000);
+  pollCmds();
+  updateBattery();
+  setInterval(updateBattery, 60000);
+  setInterval(() => {
+    if (state.lastFix) sendFix(state.lastFix, true);
+  }, 60000);
+}
+
+function onFix(pos) {
+  state.lastFix = pos;
+  $("gpsDot").className = "dot";
+  $("gpsText").textContent = "GPS actif · précision " + Math.round(pos.coords.accuracy) + " m";
+  const now = Date.now();
+  if (now - state.lastSend > 10000) sendFix(pos);
+}
+
+function onGeoErr(e) {
+  $("gpsDot").className = "dot off";
+  $("gpsText").textContent = "GPS indisponible : " + (e.code === 1 ? "autorisation refusée" : "pas de signal") ;
+}
+
+function sendFix(pos, force) {
+  state.lastSend = Date.now();
+  api("/api/loc", { method: "POST", body: JSON.stringify({
+    device_id: state.deviceId, token: state.token,
+    lat: pos.coords.latitude, lng: pos.coords.longitude,
+    acc: pos.coords.accuracy, battery: state._battery ?? null, ts: Date.now(),
+  })}).then(() => { $("lastSync").textContent = fmtTime(Date.now()); }).catch(() => {});
+}
+
+async function updateBattery() {
+  try {
+    const b = await navigator.getBattery();
+    state._battery = Math.round(b.level * 100);
+    $("battery").textContent = state._battery + " %";
+    b.addEventListener("levelchange", () => {
+      state._battery = Math.round(b.level * 100);
+      $("battery").textContent = state._battery + " %";
+    });
+  } catch { $("battery").textContent = "—"; }
+}
+
+/* ---------- Camera ---------- */
+async function enableCamera() {
+  try {
+    state.camStream = await navigator.mediaDevices.getUserMedia(
+      { video: { facingMode: "user", width: { ideal: 640 } }, audio: false });
+    $("video").srcObject = state.camStream;
+    $("camDot").className = "dot amber";
+    $("camText").textContent = "Caméra de veille active · photo toutes les 2 min";
+    $("camBadge").style.display = "flex";
+    capture();
+    state.camTimer = setInterval(capture, 120000);
+    return true;
+  } catch (e) {
+    $("camToggle").checked = false;
+    $("camText").textContent = "Caméra refusée par le navigateur";
+    return false;
+  }
+}
+
+function disableCamera() {
+  if (state.camTimer) clearInterval(state.camTimer);
+  if (state.camStream) state.camStream.getTracks().forEach((t) => t.stop());
+  state.camStream = null; state.camTimer = null;
+  $("camDot").className = "dot off";
+  $("camText").textContent = "Caméra de veille désactivée";
+  $("camBadge").style.display = "none";
+}
+
+function capture() {
+  const v = $("video");
+  if (!state.camStream || !v.videoWidth) return Promise.resolve();
+  const c = document.createElement("canvas");
+  const w = Math.min(640, v.videoWidth);
+  c.width = w; c.height = (v.videoHeight / v.videoWidth) * w;
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return api("/api/photo", { method: "POST", body: JSON.stringify({
+    device_id: state.deviceId, token: state.token,
+    image: c.toDataURL("image/jpeg", 0.72),
+    lat: state.lastFix ? state.lastFix.coords.latitude : null,
+    lng: state.lastFix ? state.lastFix.coords.longitude : null,
+    auto: true, ts: Date.now(),
+  })}).catch(() => {});
+}
+
+$("camToggle").onchange = (e) => { e.target.checked ? enableCamera() : disableCamera(); };
+$("btnSnap").onclick = async () => {
+  if (!state.camStream) { await enableCamera(); }
+  capture();
+};
+
+/* ---------- Wake lock ---------- */
+$("wakeToggle").onchange = async (e) => {
+  if (e.target.checked) {
+    try {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+      state.wakeLock.addEventListener("release", () => { state.wakeLock = null; });
+    } catch { e.target.checked = false; }
+  } else if (state.wakeLock) { state.wakeLock.release(); state.wakeLock = null; }
+};
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && $("wakeToggle").checked && !state.wakeLock) {
+    try { state.wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+  }
+});
+
+/* ---------- Commands ---------- */
+async function pollCmds() {
+  if (!state.deviceId) return;
+  let cmds = [];
+  try { cmds = await api("/api/cmds"); } catch { return; }
+  for (const c of cmds) {
+    try { await api("/api/cmd-done", { method: "POST", body: JSON.stringify({ id: c.id }) }); } catch {}
+    if (c.command === "photo") { if (!state.camStream) await enableCamera(); else capture(); }
+    else if (c.command === "siren") startSiren(30);
+    else if (c.command === "lock") { $("lock").style.display = "flex"; }
+    else if (c.command === "wipe") doWipe(true);
+    else if (c.command === "ping") { if (state.lastFix) sendFix(state.lastFix); }
+  }
+}
+
+let sirenCtx = null, sirenStop = null;
+function startSiren(seconds) {
+  try {
+    sirenCtx = sirenCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (sirenCtx.state === "suspended") sirenCtx.resume();
+    const osc = sirenCtx.createOscillator(), gain = sirenCtx.createGain();
+    osc.type = "sawtooth"; osc.frequency.value = 900;
+    gain.gain.value = 0.85;
+    osc.connect(gain).connect(sirenCtx.destination);
+    osc.start();
+    let hi = true;
+    const iv = setInterval(() => { hi = !hi; osc.frequency.value = hi ? 1350 : 750; }, 380);
+    if (sirenStop) clearTimeout(sirenStop);
+    sirenStop = setTimeout(() => {
+      clearInterval(iv); osc.stop(); gain.disconnect();
+    }, seconds * 1000);
+  } catch {}
+}
+
+/* ---------- Lock / wipe ---------- */
+$("btnUnlock").onclick = async () => {
+  try {
+    const r = await api("/api/auth", { method: "POST",
+      headers: {}, body: JSON.stringify({ pin: $("unlockPin").value.trim() }) });
+    if (r.ok) { $("lock").style.display = "none"; $("unlockPin").value = ""; }
+    else $("unlockErr").textContent = "Code incorrect.";
+  } catch { $("unlockErr").textContent = "Vérification impossible (hors ligne ?)"; }
+};
+
+function doWipe(remote) {
+  if (state.camTimer) clearInterval(state.camTimer);
+  if (state.camStream) state.camStream.getTracks().forEach((t) => t.stop());
+  if (state.watchId != null) { navigator.geolocation.clearWatch(state.watchId); state.watchId = null; }
+  localStorage.clear();
+  state.deviceId = null; state.token = null;
+  show("wiped");
+}
+
+$("btnWipe").onclick = () => {
+  if (confirm("Effacer les données locales de l'application ? Les photos déjà envoyées restent sur le tableau de bord.")) doWipe(false);
+};
+$("btnLock").onclick = () => { $("lock").style.display = "flex"; };
+
+/* ---------- Boot ---------- */
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if (state.deviceId && state.token) startTracking(); else show("register");
+</script>
+</body>
+</html>
