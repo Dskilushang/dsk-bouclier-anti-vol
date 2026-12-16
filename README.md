@@ -17,6 +17,7 @@ Tous les fichiers sont à la racine du dépôt (aucun sous-dossier nécessaire) 
 | `icon-192.png` / `icon-512.png` | Icônes de l'application |
 | `make_icon.py` | Script qui régénère les icônes |
 | `report_pdf.py` | Génération de rapports PDF (positions + photos) pour dépôt de plainte |
+| `urgence.html` | Page publique d'urgence (`/urgence`) : aide sans SIM (Google/Apple) + signalement |
 | `nuit.html` | Bouclier de nuit (`/nuit`) : bruit brun/rose/vent + mesure et journal dB (local) |
 | `requirements.txt` | Dépendances Python (flask, pillow, gunicorn, fpdf2) |
 | `integrations/google-apps-script-gmail.js` | Relais Gmail gratuit prêt à copier dans Google Apps Script |

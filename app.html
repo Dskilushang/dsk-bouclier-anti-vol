@@ -65,12 +65,23 @@
   .switch input:checked + .track::before { transform: translateX(22px); }
   .note { font-size: .78rem; color: #7e92b8; line-height: 1.55; margin-top: 10px; }
   .err { color: #ff8b9b; font-size: .85rem; margin-top: 10px; min-height: 1em; }
-  #lock, #wiped {
+  #lock, #wiped, #lostOverlay {
     position: fixed; inset: 0; background: #0a0e1a; z-index: 50; display: none;
     flex-direction: column; align-items: center; justify-content: center; padding: 26px; text-align: center;
   }
+  #lostOverlay { background: #14080d; z-index: 55; border: 3px solid #ff5c6c; }
+  #lostOverlay h2 { color: #ff8b9b; margin-bottom: 10px; font-size: 1.45rem; }
+  #lostOverlay .lost-msg { color: #f5d8de; font-size: 1rem; max-width: 380px; margin-bottom: 14px; line-height: 1.55; }
+  #lostOverlay a.call-btn {
+    display: inline-block; width: 100%; max-width: 340px; padding: 14px; border-radius: 13px;
+    background: #37d67a; color: #052012; font-weight: 800; font-size: 1.02rem; text-decoration: none; margin-bottom: 16px;
+  }
   #lock h2, #wiped h2 { margin-bottom: 10px; font-size: 1.3rem; }
-  #lock .box, #wiped .box { width: 100%; max-width: 340px; }
+  #lock .box, #wiped .box, #lostOverlay .box { width: 100%; max-width: 340px; }
+  .queue-pill {
+    display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+    background: #2f2410; border: 1px solid #6b4e18; color: #ffd47d; font-size: .82rem;
+  }
   .cam-on {
     position: fixed; top: 10px; right: 10px; background: rgba(255,60,80,.92); color: #fff;
     font-size: .72rem; font-weight: 700; padding: 6px 11px; border-radius: 20px; display: none; z-index: 40;
@@ -110,6 +121,7 @@
 
   <div class="status"><span class="dot" id="gpsDot"></span><div><div class="t" id="gpsText">Localisation en cours…</div></div></div>
   <div class="status"><span class="dot off" id="camDot"></span><div><div class="t" id="camText">Caméra de veille désactivée</div></div></div>
+  <div class="queue-pill" id="queuePill"></div>
 
   <div class="grid2" style="margin-bottom:14px;">
     <div class="stat"><div class="k">Batterie</div><div class="v" id="battery">—</div></div>
@@ -118,7 +130,7 @@
 
   <div class="card">
     <div class="row">
-      <div><div class="t">Caméra de veille</div><div class="d">Prend une photo toutes les 2 min et à chaque commande</div></div>
+      <div><div class="t">Caméra de veille</div><div class="d" id="camFreqLabel">Prend une photo toutes les 2 min et à chaque commande</div></div>
       <label class="switch"><input type="checkbox" id="camToggle"><span class="track"></span></label>
     </div>
     <div class="row">
@@ -146,6 +158,17 @@
   </div>
 </div>
 
+<div id="lostOverlay">
+  <h2>🚨 Téléphone perdu ou volé</h2>
+  <p class="lost-msg" id="lostMsgText">Ce téléphone est perdu ou volé. Merci de contacter immédiatement son propriétaire.</p>
+  <a class="call-btn" id="lostCallBtn" href="#" style="display:none;">📞 Appeler le propriétaire</a>
+  <div class="box">
+    <input id="lostPin" type="password" inputmode="numeric" placeholder="Code maître (propriétaire)">
+    <button id="btnLostUnlock" class="ghost">Déverrouiller (propriétaire)</button>
+    <div class="err" id="lostErr"></div>
+  </div>
+</div>
+
 <div id="wiped">
   <h2>🧹 Données effacées</h2>
   <p class="sub">Les données locales de l'application ont été supprimées. Pour effacer aussi les photos et positions enregistrées sur le serveur, utilisez le bouton « Effacer les données » du tableau de bord.</p>
@@ -165,7 +188,124 @@ const state = {
   name: localStorage.getItem("av_name"),
   watchId: null, camStream: null, camTimer: null, wakeLock: null,
   lastSend: 0, lastFix: null, sirenUntil: 0,
+  lowBatSent: false, lostAlertSent: false,
+  cfg: {
+    gps_interval_s: 10,
+    photo_interval_min: 2,
+    low_battery_pct: 15,
+    lost_mode: false,
+    lost_message: "Ce téléphone est perdu ou volé. Merci de contacter immédiatement son propriétaire.",
+    lost_contact: "",
+  },
 };
+
+/* ---------- File d'attente hors ligne (IndexedDB) ---------- */
+const Queue = (() => {
+  const DB_NAME = "av_queue_db";
+  let dbPromise = null;
+  function open() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((res) => {
+      if (!("indexedDB" in window)) { res(null); return; }
+      try {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains("locs")) d.createObjectStore("locs", { autoIncrement: true });
+          if (!d.objectStoreNames.contains("photos")) d.createObjectStore("photos", { autoIncrement: true });
+        };
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => res(null);
+      } catch { res(null); }
+    });
+    return dbPromise;
+  }
+  async function add(store, item, maxItems) {
+    const d = await open();
+    if (!d) return;
+    return new Promise((res) => {
+      const tx = d.transaction(store, "readwrite");
+      const st = tx.objectStore(store);
+      st.add(item);
+      const keysReq = st.getAllKeys();
+      keysReq.onsuccess = () => {
+        const keys = keysReq.result || [];
+        if (keys.length > maxItems) {
+          keys.slice(0, keys.length - maxItems).forEach((k) => st.delete(k));
+        }
+      };
+      tx.oncomplete = () => { updateBadge(); res(); };
+      tx.onerror = () => res();
+    });
+  }
+  async function getAll(store) {
+    const d = await open();
+    if (!d) return [];
+    return new Promise((res) => {
+      const tx = d.transaction(store, "readonly");
+      const st = tx.objectStore(store);
+      const items = [];
+      st.openCursor().onsuccess = (e) => {
+        const cur = e.target.result;
+        if (cur) { items.push({ key: cur.key, val: cur.value }); cur.continue(); }
+        else res(items);
+      };
+      tx.onerror = () => res([]);
+    });
+  }
+  async function remove(store, key) {
+    const d = await open();
+    if (!d) return;
+    return new Promise((res) => {
+      const tx = d.transaction(store, "readwrite");
+      tx.objectStore(store).delete(key);
+      tx.oncomplete = () => { updateBadge(); res(); };
+      tx.onerror = () => res();
+    });
+  }
+  async function clearAll() {
+    const d = await open();
+    if (!d) return;
+    return new Promise((res) => {
+      const tx = d.transaction(["locs", "photos"], "readwrite");
+      tx.objectStore("locs").clear();
+      tx.objectStore("photos").clear();
+      tx.oncomplete = () => { updateBadge(); res(); };
+      tx.onerror = () => res();
+    });
+  }
+  async function updateBadge() {
+    const [locs, pics] = await Promise.all([getAll("locs"), getAll("photos")]);
+    const pill = $("queuePill");
+    if (!locs.length && !pics.length) { pill.style.display = "none"; return; }
+    pill.style.display = "block";
+    pill.textContent = `Hors ligne : ${locs.length} position(s) et ${pics.length} photo(s) en attente d'envoi (s'enverront dès le prochain Wi-Fi ou SIM).`;
+  }
+  let flushing = false;
+  async function flush() {
+    if (flushing || !state.deviceId || !navigator.onLine) return;
+    flushing = true;
+    try {
+      const locs = await getAll("locs");
+      for (const it of locs) {
+        try {
+          await api("/api/loc", { method: "POST", body: JSON.stringify(it.val) });
+          await remove("locs", it.key);
+          $("lastSync").textContent = fmtTime(Date.now());
+        } catch { break; }
+      }
+      const pics = await getAll("photos");
+      for (const it of pics) {
+        try {
+          await api("/api/photo", { method: "POST", body: JSON.stringify(it.val) });
+          await remove("photos", it.key);
+          $("lastSync").textContent = fmtTime(Date.now());
+        } catch { break; }
+      }
+    } finally { flushing = false; updateBadge(); }
+  }
+  return { add, flush, clearAll, updateBadge };
+})();
 
 function api(path, opts = {}) {
   opts.headers = Object.assign({ "Content-Type": "application/json",
@@ -236,11 +376,91 @@ function startTracking() {
   }
   setInterval(pollCmds, 5000);
   pollCmds();
+  syncConfig();
+  setInterval(syncConfig, 60000);
   updateBattery();
   setInterval(updateBattery, 60000);
   setInterval(() => {
     if (state.lastFix) sendFix(state.lastFix, true);
   }, 60000);
+  Queue.updateBadge();
+  Queue.flush();
+  setInterval(() => Queue.flush(), 30000);
+  window.addEventListener("online", () => {
+    Queue.flush();
+    syncConfig();
+    if (state.cfg.lost_mode && !state.lostAlertSent) sendAlert("lost_seen");
+  });
+}
+
+function showLostOverlay(showIt) {
+  const ov = $("lostOverlay");
+  if (!showIt) { ov.style.display = "none"; return; }
+  $("lostMsgText").textContent = state.cfg.lost_message ||
+    "Ce téléphone est perdu ou volé. Merci de contacter immédiatement son propriétaire.";
+  const tel = (state.cfg.lost_contact || "").trim();
+  const btn = $("lostCallBtn");
+  if (tel) {
+    btn.href = "tel:" + tel.replace(/[^\d+]/g, "");
+    btn.textContent = "📞 Appeler : " + tel;
+    btn.style.display = "inline-block";
+  } else {
+    btn.style.display = "none";
+  }
+  ov.style.display = "flex";
+}
+
+function restartCamTimer() {
+  if (state.camTimer) { clearInterval(state.camTimer); state.camTimer = null; }
+  if (state.camStream) {
+    const mins = Math.max(1, Number(state.cfg.photo_interval_min) || 2);
+    state.camTimer = setInterval(() => capture(true), mins * 60000);
+    $("camText").textContent = `Caméra de veille active · photo toutes les ${mins} min`;
+  }
+}
+
+async function syncConfig() {
+  if (!state.deviceId) return;
+  try {
+    const cfg = await api("/api/device-config");
+    const prevPhotoMin = state.cfg.photo_interval_min;
+    const prevLost = state.cfg.lost_mode;
+    state.cfg = Object.assign(state.cfg, cfg);
+    const mins = Math.max(1, Number(state.cfg.photo_interval_min) || 2);
+    $("camFreqLabel").textContent = `Prend une photo toutes les ${mins} min et à chaque commande`;
+    if (state.camStream && mins !== prevPhotoMin) restartCamTimer();
+    if (state.cfg.lost_mode) {
+      showLostOverlay(true);
+      if (!prevLost && !state.lostAlertSent) sendAlert("lost_seen");
+    } else if (prevLost) {
+      showLostOverlay(false);
+    }
+  } catch {}
+}
+
+function sendAlert(type) {
+  if (!state.deviceId) return;
+  if (type === "lost_seen") state.lostAlertSent = true;
+  const payload = {
+    device_id: state.deviceId, token: state.token, type,
+    lat: state.lastFix ? state.lastFix.coords.latitude : null,
+    lng: state.lastFix ? state.lastFix.coords.longitude : null,
+    acc: state.lastFix ? state.lastFix.coords.accuracy : null,
+    battery: state._battery ?? null, ts: Date.now(),
+  };
+  api("/api/alert", { method: "POST", body: JSON.stringify(payload) }).catch(() => {});
+}
+
+function checkLowBattery() {
+  if (state._battery == null) return;
+  const thr = Math.max(5, Number(state.cfg.low_battery_pct) || 15);
+  if (state._battery <= thr && !state.lowBatSent) {
+    state.lowBatSent = true;
+    sendAlert("low_battery");
+    if (state.camStream) capture(true);
+  } else if (state._battery > thr + 5) {
+    state.lowBatSent = false;
+  }
 }
 
 function onFix(pos) {
@@ -248,7 +468,8 @@ function onFix(pos) {
   $("gpsDot").className = "dot";
   $("gpsText").textContent = "GPS actif · précision " + Math.round(pos.coords.accuracy) + " m";
   const now = Date.now();
-  if (now - state.lastSend > 10000) sendFix(pos);
+  const minMs = Math.max(5, Number(state.cfg.gps_interval_s) || 10) * 1000;
+  if (now - state.lastSend >= minMs) sendFix(pos);
 }
 
 function onGeoErr(e) {
@@ -258,11 +479,14 @@ function onGeoErr(e) {
 
 function sendFix(pos, force) {
   state.lastSend = Date.now();
-  api("/api/loc", { method: "POST", body: JSON.stringify({
+  const payload = {
     device_id: state.deviceId, token: state.token,
     lat: pos.coords.latitude, lng: pos.coords.longitude,
     acc: pos.coords.accuracy, battery: state._battery ?? null, ts: Date.now(),
-  })}).then(() => { $("lastSync").textContent = fmtTime(Date.now()); }).catch(() => {});
+  };
+  api("/api/loc", { method: "POST", body: JSON.stringify(payload) })
+    .then(() => { $("lastSync").textContent = fmtTime(Date.now()); Queue.flush(); })
+    .catch(() => { Queue.add("locs", payload, 200); });
 }
 
 async function updateBattery() {
@@ -270,9 +494,11 @@ async function updateBattery() {
     const b = await navigator.getBattery();
     state._battery = Math.round(b.level * 100);
     $("battery").textContent = state._battery + " %";
+    checkLowBattery();
     b.addEventListener("levelchange", () => {
       state._battery = Math.round(b.level * 100);
       $("battery").textContent = state._battery + " %";
+      checkLowBattery();
     });
   } catch { $("battery").textContent = "—"; }
 }
@@ -284,7 +510,6 @@ async function enableCamera(initialAuto = true) {
       { video: { facingMode: "user", width: { ideal: 640 } }, audio: false });
     $("video").srcObject = state.camStream;
     $("camDot").className = "dot amber";
-    $("camText").textContent = "Caméra de veille active · photo toutes les 2 min";
     $("camBadge").style.display = "flex";
     const v = $("video");
     if (!v.videoWidth) {
@@ -294,7 +519,7 @@ async function enableCamera(initialAuto = true) {
       });
     }
     capture(initialAuto);
-    state.camTimer = setInterval(() => capture(true), 120000);
+    restartCamTimer();
     return true;
   } catch (e) {
     $("camToggle").checked = false;
@@ -319,13 +544,16 @@ function capture(auto = true) {
   const w = Math.min(640, v.videoWidth);
   c.width = w; c.height = (v.videoHeight / v.videoWidth) * w;
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-  return api("/api/photo", { method: "POST", body: JSON.stringify({
+  const payload = {
     device_id: state.deviceId, token: state.token,
     image: c.toDataURL("image/jpeg", 0.72),
     lat: state.lastFix ? state.lastFix.coords.latitude : null,
     lng: state.lastFix ? state.lastFix.coords.longitude : null,
     auto: !!auto, ts: Date.now(),
-  })}).catch(() => {});
+  };
+  return api("/api/photo", { method: "POST", body: JSON.stringify(payload) })
+    .then(() => { $("lastSync").textContent = fmtTime(Date.now()); })
+    .catch(() => { Queue.add("photos", payload, 10); });
 }
 
 $("camToggle").onchange = (e) => { e.target.checked ? enableCamera(true) : disableCamera(); };
@@ -359,6 +587,8 @@ async function pollCmds() {
     if (c.command === "photo") { if (!state.camStream) await enableCamera(false); else capture(false); }
     else if (c.command === "siren") startSiren(30);
     else if (c.command === "lock") { $("lock").style.display = "flex"; }
+    else if (c.command === "lost") { await syncConfig(); showLostOverlay(true); }
+    else if (c.command === "unlost") { state.cfg.lost_mode = false; state.lostAlertSent = false; showLostOverlay(false); }
     else if (c.command === "wipe") doWipe(true);
     else if (c.command === "ping") { if (state.lastFix) sendFix(state.lastFix); }
   }
@@ -404,10 +634,31 @@ $("btnUnlock").onclick = async () => {
   } catch { $("unlockErr").textContent = "Vérification impossible (hors ligne ?)"; }
 };
 
+$("btnLostUnlock").onclick = async () => {
+  $("lostErr").textContent = "";
+  try {
+    const resp = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: $("lostPin").value.trim() }),
+    });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.status === 429) {
+      $("lostErr").textContent = "Trop de tentatives, patientez quelques minutes.";
+    } else if (resp.ok && r.ok) {
+      $("lostOverlay").style.display = "none";
+      $("lostPin").value = "";
+    } else {
+      $("lostErr").textContent = "Code incorrect.";
+    }
+  } catch { $("lostErr").textContent = "Vérification impossible (hors ligne ?)"; }
+};
+
 function doWipe(remote) {
   if (state.camTimer) clearInterval(state.camTimer);
   if (state.camStream) state.camStream.getTracks().forEach((t) => t.stop());
   if (state.watchId != null) { navigator.geolocation.clearWatch(state.watchId); state.watchId = null; }
+  Queue.clearAll();
   localStorage.clear();
   state.deviceId = null; state.token = null;
   show("wiped");

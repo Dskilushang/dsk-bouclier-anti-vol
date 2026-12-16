@@ -54,6 +54,7 @@ app.html  ──── HTTPS/JSON API ───▶ app.py (Flask) ◀── HTTP
 | `photos` | id, device_id, file, lat, lng, ts, auto | photos (fichiers dans `uploads/`, noms uuid) |
 | `commands` | id, device_id, command, created_at, done | commandes en attente |
 | `webhook_logs` | id, channel, event, device_id, status_code, ok, error, latency_ms, ts | journal des 50 derniers envois webhook/SMTP |
+| `reports` | id, full_name, phone, email, brand_model, color, imei, has_sim, stolen_at, place, notes, status, created_at | signalements publics déposés sur `/urgence` |
 
 ## 5. API REST
 
@@ -63,22 +64,30 @@ Authentification **appareil** : `device_id` + `token` (corps JSON ou en-têtes `
 | Méthode | Route | Qui | Rôle |
 |---|---|---|---|
 | GET | `/` | public | tableau de bord |
-| GET | `/app` | public | appli téléphone |
+| GET | `/app` | public | appli téléphone (avec file hors ligne IndexedDB + Mode Perdu + alerte batterie faible) |
+| GET | `/urgence` | public | page d'aide d'urgence (sans SIM, Google/Apple) + formulaire de signalement |
 | GET | `/nuit` | public | Bouclier de nuit (bruit brun + journal de décibels local) |
 | GET | `/healthz` | public | sonde de santé (version, DB, uptime) |
 | GET | `/api/status` | public | première installation ? |
 | POST | `/api/setup` | public (1 fois) | crée le code maître (rate limit) |
 | POST | `/api/auth` | public | vérifie le code maître (rate limit) |
-| GET/POST | `/api/settings` | admin | webhook Gmail, secret HMAC, option base64, statut SMTP |
+| POST | `/api/pin` | admin | change le code maître |
+| GET/POST | `/api/settings` | admin | webhook Gmail, HMAC, base64, fréquences GPS/photo, seuil batterie, rétention, Mode Perdu |
 | GET | `/api/webhook/logs` | admin | journal des 30 derniers envois webhook/SMTP |
 | POST | `/api/webhook/test` | admin | test synchrone d'envoi webhook / SMTP (avec image test JPEG) |
-| GET/POST | `/api/devices` | admin | liste / enregistre un appareil (jeton jamais exposé en GET) |
+| GET/POST | `/api/devices` | admin | liste / enregistre un appareil (jeton jamais exposé en GET, inclut `lost_mode`) |
+| PATCH | `/api/devices/<id>` | admin | renomme un appareil |
 | DELETE | `/api/devices/<id>` | admin | supprime appareil + données |
+| GET | `/api/device-config` | appareil | synchronise fréquences, seuil batterie et état Mode Perdu |
+| POST | `/api/alert` | appareil | alerte `low_battery` / `lost_seen` + notification Gmail |
+| POST | `/api/report` | public | enregistre un signalement de vol (rate limit + honeypot) + notification Gmail |
+| GET | `/api/reports` | admin | liste des 100 derniers signalements |
+| PATCH/DELETE | `/api/reports/<id>` | admin | met à jour le statut (`nouveau`/`en_cours`/`clos`) ou supprime |
 | GET | `/api/locations/<id>` | admin | 300 dernières positions |
 | GET | `/api/export/<id>/pdf` | admin | export PDF du journal positions + photos (preuve plainte) |
 | GET | `/api/photos/<id>` | admin | 200 dernières photos (URLs signées si `PROTECT_UPLOADS=1`) |
 | DELETE | `/api/data/<id>` | admin | **effacement immédiat** photos + positions |
-| POST | `/api/cmd` | admin | envoie `photo`/`siren`/`lock`/`wipe`/`ping` |
+| POST | `/api/cmd` | admin | envoie `photo`/`siren`/`lock`/`lost`/`unlost`/`wipe`/`ping` |
 | GET | `/api/cmds` | appareil | récupère les commandes en attente |
 | POST | `/api/cmd-done` | appareil | acquitte une commande (scopée à l'appareil) |
 | POST | `/api/loc` | appareil | envoie une position (coordonnées validées) |

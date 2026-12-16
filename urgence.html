@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e1a">
+<title>Urgence vol de téléphone · Bouclier Anti-Vol</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #0a0e1a; color: #e8edf7; font-family: system-ui, -apple-system, sans-serif;
+    min-height: 100vh; padding: 18px; max-width: 820px; margin: 0 auto; line-height: 1.55;
+  }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px;
+    background: linear-gradient(135deg,#ff5c6c,#a32035);
+    display: flex; align-items: center; justify-content: center; font-size: 22px; flex: none;
+  }
+  h1 { font-size: 1.3rem; }
+  .sub { color: #8fa3c8; font-size: .85rem; }
+  a.back {
+    margin-left: auto; text-decoration: none; color: #cfe0ff; background: #1a2742;
+    border: 1px solid #2a3c63; padding: 9px 14px; border-radius: 10px; font-size: .84rem; font-weight: 600;
+  }
+  .card {
+    background: #111a2e; border: 1px solid #1e2c4a; border-radius: 16px; padding: 18px; margin-bottom: 16px;
+  }
+  .card.warn { border-color: #6b2e3d; background: #1a1220; }
+  .card h2 { font-size: 1rem; color: #cfe0ff; margin-bottom: 10px; }
+  .honest { font-size: .86rem; color: #f2ccd4; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 10px; }
+  .qlink {
+    display: block; text-decoration: none; background: #0c1424; border: 1px solid #24365e;
+    border-radius: 12px; padding: 12px 14px; color: #e8edf7;
+  }
+  .qlink:hover { border-color: #3884ff; }
+  .qlink b { display: block; color: #8fb6ff; font-size: .9rem; margin-bottom: 3px; }
+  .qlink span { font-size: .78rem; color: #8fa3c8; }
+  ol.steps { padding-left: 20px; font-size: .86rem; color: #c4d2ec; }
+  ol.steps li { margin-bottom: 9px; }
+  ol.steps b { color: #ffffff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .8rem; color: #8fa3c8; margin: 10px 0 4px; }
+  input, select, textarea {
+    width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #2a3c63;
+    background: #0c1424; color: #fff; font-size: .92rem; font-family: inherit; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: #3884ff; }
+  textarea { min-height: 90px; resize: vertical; }
+  button {
+    width: 100%; margin-top: 14px; padding: 13px 18px; border: 0; border-radius: 12px;
+    background: #3884ff; color: #fff; font-size: .96rem; font-weight: 700; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: wait; }
+  .msg { margin-top: 10px; font-size: .86rem; min-height: 1.2em; }
+  .msg.ok { color: #37d67a; }
+  .msg.err { color: #ff8b9b; }
+  .hp { position: absolute; left: -9999px; opacity: 0; height: 0; width: 0; }
+  .note { font-size: .78rem; color: #7e92b8; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🚨</div>
+  <div>
+    <h1>Urgence — Vol de téléphone</h1>
+    <div class="sub">Actions immédiates, même sans carte SIM ni appli installée avant le vol</div>
+  </div>
+  <a class="back" href="/">🛡️ Tableau de bord</a>
+</header>
+
+<div class="card warn">
+  <h2>Information importante</h2>
+  <p class="honest">
+    <b>Ne confrontez jamais un voleur seul.</b> Si Bouclier Anti-Vol <b>n'était pas installé avant le vol</b>,
+    aucun site externe ne peut installer un traceur ni localiser le téléphone à distance —
+    seuls les services officiels <b>Google (Android)</b> et <b>Apple (iPhone)</b> déjà liés à votre compte
+    le peuvent. Utilisez les raccourcis ci-dessous immédiatement.
+  </p>
+</div>
+
+<div class="card">
+  <h2>1. Agir tout de suite avec les services officiels (gratuits)</h2>
+  <div class="links">
+    <a class="qlink" href="https://www.google.com/android/find" target="_blank" rel="noopener">
+      <b>📍 Google Localiser mon appareil</b>
+      <span>Android — localiser, verrouiller, effacer même sans SIM (s'active dès le 1er Wi-Fi)</span>
+    </a>
+    <a class="qlink" href="https://www.icloud.com/find" target="_blank" rel="noopener">
+      <b>🍎 Apple Localiser (iCloud)</b>
+      <span>iPhone — Mode Perdu, verrouillage d'activation et effacement à distance</span>
+    </a>
+    <a class="qlink" href="https://myaccount.google.com/device-activity" target="_blank" rel="noopener">
+      <b>🔐 Déconnecter le téléphone</b>
+      <span>Retirer l'accès Gmail, photos et mots de passe depuis le téléphone volé</span>
+    </a>
+    <a class="qlink" href="https://timeline.google.com/" target="_blank" rel="noopener">
+      <b>🗺️ Chronologie Google Maps</b>
+      <span>Vérifier les derniers trajets enregistrés si l'historique était actif</span>
+    </a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Téléphone volé SANS carte SIM ni e-SIM : quoi faire ?</h2>
+  <ol class="steps">
+    <li><b>Ouvrez Google Localiser mon appareil</b> avec le Gmail du téléphone : même sans SIM, vous voyez la dernière position connue et vous pouvez envoyer <b>Verrouiller</b> ou <b>Effacer</b> (la commande se déclenchera dès qu'un Wi-Fi ou une nouvelle SIM est utilisé).</li>
+    <li><b>Récupérez votre numéro IMEI</b> (15 chiffres) : sur la boîte, la facture, ou en appuyant sur l'icône <b>ⓘ</b> à côté du téléphone sur Google Localiser mon appareil.</li>
+    <li><b>Changez vos mots de passe immédiatement</b> : Gmail en priorité, puis WhatsApp, réseaux sociaux et services bancaires / Mobile Money.</li>
+    <li><b>Laissez le blocage FRP Google / iCloud actif</b> : ne supprimez pas l'appareil de votre compte Google/Apple, sinon le voleur pourra le réinitialiser et le revendre librement.</li>
+    <li><b>Déposez plainte</b> avec l'IMEI, la date, le lieu et — si Bouclier Anti-Vol était installé — le <b>rapport PDF</b> téléchargé depuis le tableau de bord.</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>3. Déposer un signalement / contacter Bouclier Anti-Vol</h2>
+  <p class="sub">Centralisez les informations du téléphone volé (IMEI, modèle, lieu, contact). L'équipe est prévenue par e-mail si le relais Gmail est actif.</p>
+  <form id="reportForm">
+    <div class="hp" aria-hidden="true">
+      <label>Ne pas remplir</label>
+      <input id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+    <div class="grid2">
+      <div>
+        <label for="fullName">Votre nom complet *</label>
+        <input id="fullName" required maxlength="100" placeholder="Ex. Awa M.">
+      </div>
+      <div>
+        <label for="phone">Téléphone / WhatsApp de contact *</label>
+        <input id="phone" required maxlength="40" placeholder="Ex. +244 …">
+      </div>
+    </div>
+    <div class="grid2">
+      <div>
+        <label for="email">Votre e-mail (optionnel)</label>
+        <input id="email" type="email" maxlength="120" placeholder="nom@gmail.com">
+      </div>
+      <div>
+        <label for="brandModel">Marque &amp; modèle du téléphone *</label>
+        <input id="brandModel" required maxlength="100" placeholder="Ex. Samsung Galaxy A15">
+      </div>
+    </div>
+    <div class="grid2">
+      <div>
+        <label for="color">Couleur</label>
+        <input id="color" maxlength="50" placeholder="Ex. Noir">
+      </div>
+      <div>
+        <label for="imei">Numéro IMEI (15 chiffres, optionnel)</label>
+        <input id="imei" inputmode="numeric" maxlength="20" placeholder="Ex. 35XXXXXXXXXXXXX">
+      </div>
+    </div>
+    <div class="grid2">
+      <div>
+        <label for="hasSim">Carte SIM / e-SIM active au moment du vol ?</label>
+        <select id="hasSim">
+          <option value="oui">Oui</option>
+          <option value="non">Non (Wi-Fi uniquement)</option>
+          <option value="inconnu" selected>Je ne sais pas</option>
+        </select>
+      </div>
+      <div>
+        <label for="stolenAt">Date et heure approximatives du vol</label>
+        <input id="stolenAt" maxlength="60" placeholder="Ex. 15/12/2026 vers 22h30">
+      </div>
+    </div>
+    <label for="place">Lieu / quartier / ville</label>
+    <input id="place" maxlength="150" placeholder="Ex. Luanda — Talatona">
+    <label for="notes">Circonstances / détails utiles</label>
+    <textarea id="notes" maxlength="1000" placeholder="Comment le vol s'est passé, dernière connexion connue, coque particulière…"></textarea>
+    <button type="submit" id="btnSubmit">Envoyer le signalement</button>
+    <div class="msg" id="formMsg"></div>
+    <p class="note">Vos informations sont enregistrées uniquement pour le suivi de ce dossier et ne sont jamais publiées publiquement.</p>
+  </form>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+$("reportForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("btnSubmit"), msg = $("formMsg");
+  msg.className = "msg";
+  msg.textContent = "Envoi en cours…";
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        website: $("website").value,
+        full_name: $("fullName").value.trim(),
+        phone: $("phone").value.trim(),
+        email: $("email").value.trim(),
+        brand_model: $("brandModel").value.trim(),
+        color: $("color").value.trim(),
+        imei: $("imei").value.trim(),
+        has_sim: $("hasSim").value,
+        stolen_at: $("stolenAt").value.trim(),
+        place: $("place").value.trim(),
+        notes: $("notes").value.trim(),
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Envoi impossible.");
+    msg.className = "msg ok";
+    msg.textContent = "Signalement enregistré. Suivez aussi les étapes Google / Apple et le dépôt de plainte ci-dessus.";
+    $("reportForm").reset();
+  } catch (err) {
+    msg.className = "msg err";
+    msg.textContent = "Erreur : " + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

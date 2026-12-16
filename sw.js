@@ -1,5 +1,5 @@
-const CACHE = "av-v3";
-const SHELL = ["/", "/app", "/nuit", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const CACHE = "av-v4";
+const SHELL = ["/", "/app", "/nuit", "/urgence", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -26,7 +26,8 @@ self.addEventListener("fetch", (e) => {
     e.request.mode === "navigate" ||
     url.pathname === "/" ||
     url.pathname === "/app" ||
-    url.pathname === "/nuit"
+    url.pathname === "/nuit" ||
+    url.pathname === "/urgence"
   ) {
     e.respondWith(
       fetch(e.request)
