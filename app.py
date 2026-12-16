@@ -27,8 +27,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from report_pdf import build_device_pdf, safe_pdf_filename
+from turso_db import TursoClient
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 STARTED_AT = time.time()
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -78,56 +79,81 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 if TRUST_PROXY:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
+TURSO_DATABASE_URL = os.environ.get("TURSO_DATABASE_URL", "").strip()
+TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+USE_TURSO = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
+
 _lock = threading.Lock()
 _rate_lock = threading.Lock()
 _rate_buckets = defaultdict(deque)
 _last_cleanup = 0.0
 
-db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
-db.row_factory = sqlite3.Row
-db.execute("PRAGMA journal_mode=WAL")
-db.execute("PRAGMA busy_timeout=5000")
-db.execute("PRAGMA foreign_keys=ON")
+SCHEMA_STATEMENTS = [
+    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)",
+    """CREATE TABLE IF NOT EXISTS devices (
+      device_id TEXT PRIMARY KEY, name TEXT, token TEXT,
+      created_at REAL, last_seen REAL, lost_mode INTEGER DEFAULT 0
+    )""",
+    """CREATE TABLE IF NOT EXISTS locations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT, lat REAL, lng REAL, acc REAL, battery REAL, ts REAL
+    )""",
+    """CREATE TABLE IF NOT EXISTS photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT, file TEXT, lat REAL, lng REAL, ts REAL, auto INTEGER
+    )""",
+    "CREATE TABLE IF NOT EXISTS photo_blobs (file TEXT PRIMARY KEY, data BLOB)",
+    """CREATE TABLE IF NOT EXISTS commands (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT, command TEXT, created_at REAL, done INTEGER DEFAULT 0
+    )""",
+    """CREATE TABLE IF NOT EXISTS webhook_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel TEXT, event TEXT, device_id TEXT,
+      status_code INTEGER, ok INTEGER, error TEXT, latency_ms INTEGER, ts REAL
+    )""",
+    """CREATE TABLE IF NOT EXISTS reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      full_name TEXT, phone TEXT, email TEXT, brand_model TEXT, color TEXT,
+      imei TEXT, has_sim TEXT, stolen_at TEXT, place TEXT, notes TEXT,
+      status TEXT DEFAULT 'nouveau', created_at REAL
+    )""",
+]
 
-db.executescript("""
-CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS devices (
-  device_id TEXT PRIMARY KEY, name TEXT, token TEXT,
-  created_at REAL, last_seen REAL
-);
-CREATE TABLE IF NOT EXISTS locations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device_id TEXT, lat REAL, lng REAL, acc REAL, battery REAL, ts REAL
-);
-CREATE TABLE IF NOT EXISTS photos (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device_id TEXT, file TEXT, lat REAL, lng REAL, ts REAL, auto INTEGER
-);
-CREATE TABLE IF NOT EXISTS commands (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device_id TEXT, command TEXT, created_at REAL, done INTEGER DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS webhook_logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  channel TEXT, event TEXT, device_id TEXT,
-  status_code INTEGER, ok INTEGER, error TEXT, latency_ms INTEGER, ts REAL
-);
-CREATE TABLE IF NOT EXISTS reports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  full_name TEXT, phone TEXT, email TEXT, brand_model TEXT, color TEXT,
-  imei TEXT, has_sim TEXT, stolen_at TEXT, place TEXT, notes TEXT,
-  status TEXT DEFAULT 'nouveau', created_at REAL
-);
-""")
-
-# Migration douce pour les bases SQLite existantes
-_dev_cols = {r[1] for r in db.execute("PRAGMA table_info(devices)").fetchall()}
-if "lost_mode" not in _dev_cols:
-    db.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+if USE_TURSO:
+    db = None
+    turso = TursoClient(TURSO_DATABASE_URL, TURSO_AUTH_TOKEN)
+    for _attempt in range(3):
+        try:
+            turso.executescript(SCHEMA_STATEMENTS)
+            _tcols = {r.get("name") for r in turso.query("PRAGMA table_info(devices)")}
+            if "lost_mode" not in _tcols:
+                turso.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+            break
+        except Exception:
+            if _attempt == 2:
+                raise
+            time.sleep(0.8)
+else:
+    turso = None
+    db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=5000")
+    db.execute("PRAGMA foreign_keys=ON")
+    for _stmt in SCHEMA_STATEMENTS:
+        db.execute(_stmt)
     db.commit()
+    # Migration douce pour les bases SQLite existantes
+    _dev_cols = {r[1] for r in db.execute("PRAGMA table_info(devices)").fetchall()}
+    if "lost_mode" not in _dev_cols:
+        db.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+        db.commit()
 
 
 def query(sql, args=(), one=False):
+    if USE_TURSO:
+        return turso.query(sql, args, one=one)
     with _lock:
         rows = [dict(r) for r in db.execute(sql, args).fetchall()]
     if one:
@@ -136,9 +162,52 @@ def query(sql, args=(), one=False):
 
 
 def execute(sql, args=()):
+    if USE_TURSO:
+        turso.execute(sql, args)
+        return
     with _lock:
         db.execute(sql, args)
         db.commit()
+
+
+def save_photo_blob(fname, raw_bytes):
+    path = os.path.join(UPLOADS, fname)
+    with open(path, "wb") as f:
+        f.write(raw_bytes)
+    if USE_TURSO:
+        execute(
+            "INSERT INTO photo_blobs(file,data) VALUES(?,?) "
+            "ON CONFLICT(file) DO UPDATE SET data=excluded.data",
+            (fname, raw_bytes),
+        )
+
+
+def ensure_photo_local(fname):
+    if not UPLOAD_NAME_RE.match(str(fname or "")):
+        return False
+    path = os.path.join(UPLOADS, fname)
+    if os.path.isfile(path):
+        return True
+    if not USE_TURSO:
+        return False
+    row = query("SELECT data FROM photo_blobs WHERE file=?", (fname,), one=True)
+    if not row or not row.get("data"):
+        return False
+    with open(path, "wb") as f:
+        f.write(row["data"])
+    return True
+
+
+def delete_photo_blobs(files):
+    for f in files:
+        if not f:
+            continue
+        try:
+            os.remove(os.path.join(UPLOADS, f))
+        except OSError:
+            pass
+        if USE_TURSO:
+            execute("DELETE FROM photo_blobs WHERE file=?", (f,))
 
 
 def get_setting(k, default=None):
@@ -620,11 +689,7 @@ def cleanup_expired_photos(force=False):
     old = query("SELECT id, file FROM photos WHERE ts < ?", (cutoff_ms,))
     if not old:
         return 0
-    for p in old:
-        try:
-            os.remove(os.path.join(UPLOADS, p["file"]))
-        except OSError:
-            pass
+    delete_photo_blobs([p["file"] for p in old])
     execute("DELETE FROM photos WHERE ts < ?", (cutoff_ms,))
     return len(old)
 
@@ -672,6 +737,7 @@ def healthz():
         return jsonify({
             "ok": True,
             "db": "ok",
+            "storage": "turso" if USE_TURSO else "sqlite",
             "version": APP_VERSION,
             "uptime_s": int(time.time() - STARTED_AT),
         })
@@ -727,6 +793,8 @@ def uploads(f):
         sig = request.args.get("sig", "")
         if not (_verify_upload_sig(f, exp, sig) or check_admin()):
             return jsonify({"error": "unauthorized"}), 401
+    if not ensure_photo_local(f):
+        abort(404)
     resp = send_from_directory(UPLOADS, f, mimetype="image/jpeg")
     resp.headers["Cache-Control"] = "private, max-age=3600"
     return resp
@@ -949,13 +1017,9 @@ def rename_device(dev_id):
 @app.route("/api/devices/<dev_id>", methods=["DELETE"])
 @admin_required
 def delete_device(dev_id):
+    delete_photo_blobs([p["file"] for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,))])
     execute("DELETE FROM devices WHERE device_id=?", (dev_id,))
     execute("DELETE FROM locations WHERE device_id=?", (dev_id,))
-    for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,)):
-        try:
-            os.remove(os.path.join(UPLOADS, p["file"]))
-        except OSError:
-            pass
     execute("DELETE FROM photos WHERE device_id=?", (dev_id,))
     execute("DELETE FROM commands WHERE device_id=?", (dev_id,))
     return jsonify({"ok": True})
@@ -987,6 +1051,8 @@ def export_device_pdf(dev_id):
     pics = query(
         "SELECT * FROM photos WHERE device_id=? ORDER BY ts DESC LIMIT 200", (dev_id,)
     )
+    for p in pics[:20]:
+        ensure_photo_local(p["file"])
     pdf_bytes = build_device_pdf(dev, locs, pics, UPLOADS)
     fname = safe_pdf_filename(dev.get("name"))
     return Response(
@@ -1013,11 +1079,7 @@ def photos(dev_id):
 @app.route("/api/data/<dev_id>", methods=["DELETE"])
 @admin_required
 def wipe_data(dev_id):
-    for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,)):
-        try:
-            os.remove(os.path.join(UPLOADS, p["file"]))
-        except OSError:
-            pass
+    delete_photo_blobs([p["file"] for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,))])
     execute("DELETE FROM photos WHERE device_id=?", (dev_id,))
     execute("DELETE FROM locations WHERE device_id=?", (dev_id,))
     return jsonify({"ok": True})
@@ -1252,8 +1314,7 @@ def post_photo():
         return jsonify({"error": "format JPEG invalide ou image trop volumineuse"}), 400
 
     fname = uuid.uuid4().hex + ".jpg"
-    with open(os.path.join(UPLOADS, fname), "wb") as f:
-        f.write(raw)
+    save_photo_blob(fname, raw)
 
     lat = _finite_float(b.get("lat"), -90, 90)
     lng = _finite_float(b.get("lng"), -180, 180)

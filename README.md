@@ -16,6 +16,7 @@ Tous les fichiers sont à la racine du dépôt (aucun sous-dossier nécessaire) 
 | `sw.js` | Service worker : fonctionnement hors ligne de l'appli |
 | `icon-192.png` / `icon-512.png` | Icônes de l'application |
 | `make_icon.py` | Script qui régénère les icônes |
+| `turso_db.py` | Client HTTP léger Turso (SQLite persistant gratuit sur Render Free) |
 | `report_pdf.py` | Génération de rapports PDF (positions + photos) pour dépôt de plainte |
 | `urgence.html` | Page publique d'urgence (`/urgence`) : aide sans SIM (Google/Apple) + signalement |
 | `nuit.html` | Bouclier de nuit (`/nuit`) : bruit brun/rose/vent + mesure et journal dB (local) |

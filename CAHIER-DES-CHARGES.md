@@ -55,6 +55,12 @@ app.html  ──── HTTPS/JSON API ───▶ app.py (Flask) ◀── HTTP
 | `commands` | id, device_id, command, created_at, done | commandes en attente |
 | `webhook_logs` | id, channel, event, device_id, status_code, ok, error, latency_ms, ts | journal des 50 derniers envois webhook/SMTP |
 | `reports` | id, full_name, phone, email, brand_model, color, imei, has_sim, stolen_at, place, notes, status, created_at | signalements publics déposés sur `/urgence` |
+| `photo_blobs` | file (PK), data (BLOB) | sauvegarde permanente des photos JPEG lorsque Turso est activé |
+
+> **Stockage permanent gratuit (optionnel)** : si `TURSO_DATABASE_URL` et `TURSO_AUTH_TOKEN`
+> sont définies, `turso_db.py` bascule automatiquement sur Turso (HTTP `/v2/pipeline`,
+> zéro dépendance externe) pour la base **et** les photos (`photo_blobs`), permettant
+> un déploiement 100 % gratuit et persistant sur Render Free.
 
 ## 5. API REST
 
