@@ -28,7 +28,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from report_pdf import build_device_pdf, safe_pdf_filename
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 STARTED_AT = time.time()
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -112,7 +112,19 @@ CREATE TABLE IF NOT EXISTS webhook_logs (
   channel TEXT, event TEXT, device_id TEXT,
   status_code INTEGER, ok INTEGER, error TEXT, latency_ms INTEGER, ts REAL
 );
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  full_name TEXT, phone TEXT, email TEXT, brand_model TEXT, color TEXT,
+  imei TEXT, has_sim TEXT, stolen_at TEXT, place TEXT, notes TEXT,
+  status TEXT DEFAULT 'nouveau', created_at REAL
+);
 """)
+
+# Migration douce pour les bases SQLite existantes
+_dev_cols = {r[1] for r in db.execute("PRAGMA table_info(devices)").fetchall()}
+if "lost_mode" not in _dev_cols:
+    db.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+    db.commit()
 
 
 def query(sql, args=(), one=False):
@@ -409,7 +421,37 @@ def build_photo_payload(
     return payload
 
 
-def _send_webhook_once(url, payload, secret="", timeout=10):
+def _get_int_setting(key, default, min_v, max_v):
+    raw = get_setting(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        v = int(float(raw))
+    except (TypeError, ValueError):
+        return default
+    return max(min_v, min(max_v, v))
+
+
+def get_retention_days():
+    return _get_int_setting("photo_retention_days", PHOTO_RETENTION_DAYS, 0, 3650)
+
+
+def get_protection_config(lost_mode=False):
+    return {
+        "gps_interval_s": _get_int_setting("gps_interval_s", 10, 5, 3600),
+        "photo_interval_min": _get_int_setting("photo_interval_min", 2, 1, 60),
+        "low_battery_pct": _get_int_setting("low_battery_pct", 15, 5, 50),
+        "photo_retention_days": get_retention_days(),
+        "lost_mode": bool(lost_mode),
+        "lost_message": get_setting(
+            "lost_message",
+            "Ce téléphone est perdu ou volé. Merci de contacter immédiatement son propriétaire.",
+        ),
+        "lost_contact": get_setting("lost_contact", ""),
+    }
+
+
+def _send_webhook_once(url, payload, secret="", timeout=15):
     t0 = time.time()
     if not _is_safe_connect_target(url):
         return {
@@ -431,11 +473,24 @@ def _send_webhook_once(url, payload, secret="", timeout=10):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             code = resp.getcode()
+            resp_body = resp.read(2048).decode("utf-8", "ignore").strip()
             ok = 200 <= code < 300
+            err = "" if ok else f"HTTP {code}"
+            if ok and resp_body:
+                try:
+                    rj = json.loads(resp_body)
+                    if isinstance(rj, dict) and rj.get("ok") is False:
+                        ok = False
+                        err = str(rj.get("error") or "Webhook a renvoye ok=false")
+                except ValueError:
+                    low = resp_body.lower()
+                    if "accounts.google.com/servicelogin" in low or "<title>sign in" in low:
+                        ok = False
+                        err = "Apps Script non public : mettez 'Qui a acces : Tout le monde'."
             return {
                 "ok": ok,
                 "status_code": code,
-                "error": "" if ok else f"HTTP {code}",
+                "error": err,
                 "latency_ms": int((time.time() - t0) * 1000),
             }
     except urllib.error.HTTPError as e:
@@ -467,11 +522,14 @@ def _send_smtp(payload, raw_bytes=None):
         f"Evenement : {payload['event']}",
         f"Date : {payload['timestamp_local']}",
     ]
+    if payload.get("message"):
+        lines.append("")
+        lines.append(payload["message"])
     if payload.get("maps_url"):
         lines.append(f"Position : {payload['lat']:.6f}, {payload['lng']:.6f}")
         lines.append(f"Google Maps : {payload['maps_url']}")
     if payload.get("url"):
-        lines.append(f"Lien photo : {payload['url']}")
+        lines.append(f"Lien : {payload['url']}")
     msg.set_content("\n".join(lines))
     if raw_bytes:
         msg.add_attachment(
@@ -516,10 +574,10 @@ def notify(payload, raw_bytes=None):
 
     def _dispatch():
         if url:
-            res = _send_webhook_once(url, payload, secret=secret, timeout=10)
+            res = _send_webhook_once(url, payload, secret=secret, timeout=15)
             if not res["ok"] and (res["status_code"] == 0 or res["status_code"] >= 500):
                 time.sleep(2)
-                res = _send_webhook_once(url, payload, secret=secret, timeout=10)
+                res = _send_webhook_once(url, payload, secret=secret, timeout=15)
             _log_delivery(
                 "webhook", payload["event"], payload.get("device_id"),
                 res["status_code"], res["ok"], res["error"], res["latency_ms"],
@@ -551,13 +609,14 @@ def _make_test_jpeg():
 
 def cleanup_expired_photos(force=False):
     global _last_cleanup
-    if PHOTO_RETENTION_DAYS <= 0:
+    days = get_retention_days()
+    if days <= 0:
         return 0
     now = time.time()
     if not force and now - _last_cleanup < 3600:
         return 0
     _last_cleanup = now
-    cutoff_ms = (now - PHOTO_RETENTION_DAYS * 86400) * 1000
+    cutoff_ms = (now - days * 86400) * 1000
     old = query("SELECT id, file FROM photos WHERE ts < ?", (cutoff_ms,))
     if not old:
         return 0
@@ -579,12 +638,12 @@ def security_and_cors(resp):
     if "*" in CORS_ORIGINS:
         resp.headers["Access-Control-Allow-Origin"] = "*"
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type,X-Pin,X-Device,X-Token"
-        resp.headers["Access-Control-Allow-Methods"] = "GET,POST,DELETE,OPTIONS"
+        resp.headers["Access-Control-Allow-Methods"] = "GET,POST,PATCH,DELETE,OPTIONS"
     elif origin and origin in CORS_ORIGINS:
         resp.headers["Access-Control-Allow-Origin"] = origin
         resp.headers["Vary"] = "Origin"
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type,X-Pin,X-Device,X-Token"
-        resp.headers["Access-Control-Allow-Methods"] = "GET,POST,DELETE,OPTIONS"
+        resp.headers["Access-Control-Allow-Methods"] = "GET,POST,PATCH,DELETE,OPTIONS"
 
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
@@ -633,6 +692,11 @@ def phone_app():
 @app.route("/nuit")
 def night_shield():
     return send_from_directory(BASE, "nuit.html")
+
+
+@app.route("/urgence")
+def urgence_page():
+    return send_from_directory(BASE, "urgence.html")
 
 
 @app.route("/manifest.json")
@@ -695,6 +759,24 @@ def auth():
     return jsonify({"ok": ok}), (200 if ok else 401)
 
 
+@app.route("/api/pin", methods=["POST"])
+@admin_required
+@rate_limit("pin_change", 10, 300)
+def change_pin():
+    body = request.get_json(silent=True) or {}
+    current_pin = str(body.get("current_pin", "")).strip()
+    new_pin = str(body.get("new_pin", "")).strip()
+    ok, _ = verify_pin(current_pin, get_setting("pin"))
+    if not ok:
+        return jsonify({"error": "code actuel incorrect"}), 400
+    if len(new_pin) < 4:
+        return jsonify({"error": "nouveau code trop court (4 caracteres min)"}), 400
+    if len(new_pin) > 64:
+        return jsonify({"error": "nouveau code trop long"}), 400
+    set_setting("pin", hash_pin(new_pin))
+    return jsonify({"ok": True})
+
+
 @app.route("/api/settings", methods=["GET", "POST"])
 @admin_required
 def settings():
@@ -711,19 +793,41 @@ def settings():
             set_setting("webhook_secret", str(body.get("webhook_secret")).strip())
         if "webhook_include_image" in body:
             set_setting("webhook_include_image", "1" if body.get("webhook_include_image") else "0")
+        for key, lo, hi in (
+            ("gps_interval_s", 5, 3600),
+            ("photo_interval_min", 1, 60),
+            ("low_battery_pct", 5, 50),
+            ("photo_retention_days", 0, 3650),
+        ):
+            if key in body:
+                try:
+                    val = max(lo, min(hi, int(body.get(key))))
+                except (TypeError, ValueError):
+                    return jsonify({"error": f"valeur invalide pour {key}"}), 400
+                set_setting(key, str(val))
+        if "lost_message" in body:
+            set_setting("lost_message", str(body.get("lost_message") or "").strip()[:300])
+        if "lost_contact" in body:
+            set_setting("lost_contact", str(body.get("lost_contact") or "").strip()[:60])
         return jsonify({"ok": True})
 
     logs = query(
         "SELECT id,channel,event,device_id,status_code,ok,error,latency_ms,ts "
         "FROM webhook_logs ORDER BY id DESC LIMIT 10"
     )
+    cfg = get_protection_config()
     return jsonify({
         "webhook": get_setting("webhook", ""),
         "webhook_secret_set": bool(get_setting("webhook_secret", "")),
         "webhook_include_image": get_setting("webhook_include_image", "1") == "1",
         "smtp_configured": smtp_configured(),
         "protect_uploads": PROTECT_UPLOADS,
-        "photo_retention_days": PHOTO_RETENTION_DAYS,
+        "photo_retention_days": cfg["photo_retention_days"],
+        "gps_interval_s": cfg["gps_interval_s"],
+        "photo_interval_min": cfg["photo_interval_min"],
+        "low_battery_pct": cfg["low_battery_pct"],
+        "lost_message": cfg["lost_message"],
+        "lost_contact": cfg["lost_contact"],
         "logs": logs,
     })
 
@@ -771,7 +875,7 @@ def webhook_test():
 
     results = {}
     if url and channel in ("auto", "webhook"):
-        res = _send_webhook_once(url, payload, secret=secret, timeout=10)
+        res = _send_webhook_once(url, payload, secret=secret, timeout=15)
         _log_delivery(
             "webhook", "test", "test",
             res["status_code"], res["ok"], res["error"], res["latency_ms"],
@@ -808,7 +912,10 @@ def devices():
             (dev_id, name, token, time.time()),
         )
         return jsonify({"device_id": dev_id, "token": token, "name": name})
-    rows = query("SELECT device_id,name,created_at,last_seen FROM devices ORDER BY created_at")
+    rows = query(
+        "SELECT device_id,name,created_at,last_seen,COALESCE(lost_mode,0) AS lost_mode "
+        "FROM devices ORDER BY created_at"
+    )
     for r in rows:
         loc = query(
             "SELECT lat,lng,battery,ts FROM locations WHERE device_id=? ORDER BY ts DESC LIMIT 1",
@@ -819,10 +926,24 @@ def devices():
         r["last_lng"] = loc["lng"] if loc else None
         r["last_ts"] = loc["ts"] if loc else None
         r["battery"] = loc["battery"] if loc else None
+        r["lost_mode"] = bool(r["lost_mode"])
         r["photos"] = query(
             "SELECT COUNT(*) c FROM photos WHERE device_id=?", (r["device_id"],), one=True
         )["c"]
     return jsonify(rows)
+
+
+@app.route("/api/devices/<dev_id>", methods=["PATCH"])
+@admin_required
+def rename_device(dev_id):
+    if not query("SELECT 1 FROM devices WHERE device_id=?", (dev_id,), one=True):
+        return jsonify({"error": "appareil inconnu"}), 404
+    body = request.get_json(silent=True) or {}
+    name = str(body.get("name", "")).strip()[:80]
+    if not name:
+        return jsonify({"error": "nom requis"}), 400
+    execute("UPDATE devices SET name=? WHERE device_id=?", (name, dev_id))
+    return jsonify({"ok": True, "name": name})
 
 
 @app.route("/api/devices/<dev_id>", methods=["DELETE"])
@@ -909,13 +1030,163 @@ def send_cmd():
     dev_id, command = body.get("device_id"), body.get("command")
     if not query("SELECT 1 FROM devices WHERE device_id=?", (dev_id,), one=True):
         return jsonify({"error": "appareil inconnu"}), 404
-    if command not in ("photo", "siren", "lock", "wipe", "ping"):
+    if command not in ("photo", "siren", "lock", "wipe", "ping", "lost", "unlost"):
         return jsonify({"error": "commande inconnue"}), 400
+    if command == "lost":
+        execute("UPDATE devices SET lost_mode=1 WHERE device_id=?", (dev_id,))
+    elif command == "unlost":
+        execute("UPDATE devices SET lost_mode=0 WHERE device_id=?", (dev_id,))
     execute(
         "INSERT INTO commands(device_id,command,created_at) VALUES(?,?,?)",
         (dev_id, command, time.time()),
     )
     return jsonify({"ok": True})
+
+
+@app.route("/api/device-config")
+@device_required
+def device_config():
+    return jsonify(get_protection_config(lost_mode=request.device.get("lost_mode")))
+
+
+@app.route("/api/alert", methods=["POST"])
+@device_required
+@rate_limit("alert", 20, 300)
+def post_alert():
+    b = request.get_json(silent=True) or {}
+    kind = str(b.get("type", "low_battery")).strip()
+    if kind not in ("low_battery", "lost_seen"):
+        return jsonify({"error": "type alerte invalide"}), 400
+    lat = _finite_float(b.get("lat"), -90, 90)
+    lng = _finite_float(b.get("lng"), -180, 180)
+    acc = _finite_float(b.get("acc"), 0, 1_000_000)
+    battery = _finite_float(b.get("battery"), 0, 100)
+    ts_ms = _finite_float(b.get("ts"), 0) or (time.time() * 1000)
+    if lat is not None and lng is not None:
+        execute(
+            "INSERT INTO locations(device_id,lat,lng,acc,battery,ts) VALUES(?,?,?,?,?,?)",
+            (request.device["device_id"], lat, lng, acc, battery, ts_ms),
+        )
+    execute(
+        "UPDATE devices SET last_seen=? WHERE device_id=?",
+        (time.time(), request.device["device_id"]),
+    )
+    iso_ts, local_ts = _format_ts(ts_ms)
+    maps_url = (
+        f"https://www.google.com/maps?q={lat:.6f},{lng:.6f}"
+        if (lat is not None and lng is not None)
+        else None
+    )
+    if kind == "low_battery":
+        bat_txt = f"{round(battery)} %" if battery is not None else "faible"
+        subject = f"[Bouclier Anti-Vol] Batterie faible ({bat_txt}) — {request.device['name']}"
+        summary = f"{request.device['name']} — Alerte batterie faible ({bat_txt})"
+        detail = f"La batterie est descendue à {bat_txt}. Voici la dernière position connue."
+    else:
+        subject = f"[Bouclier Anti-Vol] Téléphone en mode perdu reconnecté — {request.device['name']}"
+        summary = f"{request.device['name']} — Reconnexion détectée (Mode Perdu)"
+        detail = "L'appareil marqué en Mode Perdu vient de se reconnecter à Internet."
+    base = PUBLIC_BASE_URL or request.url_root.rstrip("/")
+    notify({
+        "type": kind,
+        "event": kind,
+        "subject": subject,
+        "device": summary,
+        "device_id": request.device["device_id"],
+        "message": detail,
+        "url": base + "/",
+        "ts": ts_ms,
+        "timestamp_iso": iso_ts,
+        "timestamp_local": local_ts,
+        "lat": lat,
+        "lng": lng,
+        "maps_url": maps_url,
+        "auto": True,
+    })
+    return jsonify({"ok": True})
+
+
+@app.route("/api/report", methods=["POST"])
+@rate_limit("report", 5, 900)
+def submit_report():
+    b = request.get_json(silent=True) or {}
+    # Honeypot anti-spam (champ caché dans le formulaire)
+    if str(b.get("website", "")).strip():
+        return jsonify({"ok": True})
+    full_name = str(b.get("full_name", "")).strip()[:100]
+    phone = str(b.get("phone", "")).strip()[:40]
+    email = str(b.get("email", "")).strip()[:120]
+    brand_model = str(b.get("brand_model", "")).strip()[:100]
+    color = str(b.get("color", "")).strip()[:50]
+    imei = re.sub(r"\D+", "", str(b.get("imei", "")))[:20]
+    has_sim = str(b.get("has_sim", "inconnu")).strip()[:20]
+    if has_sim not in ("oui", "non", "inconnu"):
+        has_sim = "inconnu"
+    stolen_at = str(b.get("stolen_at", "")).strip()[:60]
+    place = str(b.get("place", "")).strip()[:150]
+    notes = str(b.get("notes", "")).strip()[:1000]
+    if not full_name or not brand_model or (not phone and not email):
+        return jsonify({"error": "Merci d'indiquer votre nom, le modèle et un moyen de contact."}), 400
+    now_s = time.time()
+    execute(
+        "INSERT INTO reports(full_name,phone,email,brand_model,color,imei,has_sim,"
+        "stolen_at,place,notes,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'nouveau',?)",
+        (full_name, phone, email, brand_model, color, imei, has_sim, stolen_at, place, notes, now_s),
+    )
+    iso_ts, local_ts = _format_ts(now_s * 1000)
+    base = PUBLIC_BASE_URL or request.url_root.rstrip("/")
+    detail = (
+        f"Victime : {full_name}\n"
+        f"Contact : {phone or '—'} / {email or '—'}\n"
+        f"Téléphone : {brand_model} ({color or 'couleur non précisée'})\n"
+        f"IMEI : {imei or 'non renseigné'}\n"
+        f"Carte SIM / e-SIM : {has_sim}\n"
+        f"Date du vol : {stolen_at or 'non précisée'}\n"
+        f"Lieu : {place or 'non précisé'}\n"
+        f"Détails : {notes or '—'}"
+    )
+    notify({
+        "type": "report",
+        "event": "report",
+        "subject": f"[Bouclier Anti-Vol] Signalement de vol — {brand_model}",
+        "device": f"SIGNALEMENT : {brand_model} | {full_name} ({phone or email}) | Lieu: {place or '—'}",
+        "device_id": "report",
+        "message": detail,
+        "url": base + "/",
+        "ts": now_s * 1000,
+        "timestamp_iso": iso_ts,
+        "timestamp_local": local_ts,
+        "lat": None,
+        "lng": None,
+        "maps_url": None,
+        "auto": False,
+    })
+    return jsonify({"ok": True})
+
+
+@app.route("/api/reports")
+@admin_required
+def list_reports():
+    rows = query(
+        "SELECT id,full_name,phone,email,brand_model,color,imei,has_sim,"
+        "stolen_at,place,notes,status,created_at FROM reports ORDER BY id DESC LIMIT 100"
+    )
+    return jsonify(rows)
+
+
+@app.route("/api/reports/<int:rep_id>", methods=["PATCH", "DELETE"])
+@admin_required
+def manage_report(rep_id):
+    if not query("SELECT 1 FROM reports WHERE id=?", (rep_id,), one=True):
+        return jsonify({"error": "signalement inconnu"}), 404
+    if request.method == "DELETE":
+        execute("DELETE FROM reports WHERE id=?", (rep_id,))
+        return jsonify({"ok": True})
+    status = str((request.get_json(silent=True) or {}).get("status", "")).strip()
+    if status not in ("nouveau", "en_cours", "clos"):
+        return jsonify({"error": "statut invalide"}), 400
+    execute("UPDATE reports SET status=? WHERE id=?", (status, rep_id))
+    return jsonify({"ok": True, "status": status})
 
 
 @app.route("/api/cmds")

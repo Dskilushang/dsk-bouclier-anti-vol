@@ -115,6 +115,20 @@
   .badge { font-size: .72rem; background: #1a2742; color: #8fb6ff; padding: 3px 9px; border-radius: 20px; }
   .badge.ok { background: #123326; color: #37d67a; }
   .badge.warn { background: #3b2d14; color: #ffb02e; }
+  .badge.err { background: #41222b; color: #ff8b9b; }
+  select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 11px; border: 1px solid #2a3c63;
+    background: #0c1424; color: #fff; font-size: .9rem; font-family: inherit; outline: none;
+  }
+  textarea { min-height: 68px; resize: vertical; }
+  .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .cfg-grid { grid-template-columns: 1fr; } }
+  .rep-item { background: #0c1424; border: 1px solid #1f2e4e; border-radius: 12px; padding: 12px; margin-bottom: 10px; font-size: .83rem; line-height: 1.5; }
+  .rep-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+  .rep-actions { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+  .rep-actions select { width: auto; padding: 6px 10px; font-size: .8rem; }
+  .rep-actions button { padding: 6px 12px; font-size: .78rem; }
+  .gate-urg { display: block; text-align: center; margin-top: 14px; font-size: .82rem; color: #ff9eb0; text-decoration: none; padding: 9px; border-radius: 10px; background: #26141b; border: 1px solid #4d2430; }
 </style>
 </head>
 <body>
@@ -126,6 +140,7 @@
   <input id="gatePin" type="password" inputmode="numeric" placeholder="••••">
   <button id="gateBtn" style="width:100%; margin-top:14px;">Continuer</button>
   <div class="err" id="gateErr"></div>
+  <a class="gate-urg" href="/urgence">🚨 Téléphone déjà volé ? Aide d'urgence &amp; signalement</a>
 </div>
 
 <div id="main" hidden>
@@ -136,6 +151,7 @@
       <div class="sub">Localisation en direct · photos · commandes à distance</div>
     </div>
     <div style="margin-left:auto; display:flex; gap:9px; flex-wrap:wrap;">
+      <button class="warn" id="btnUrgence">🚨 Urgence / Signaler</button>
       <button class="ghost" id="btnNight">🌙 Bouclier de nuit</button>
       <button class="ghost" id="btnApp">📱 Ouvrir l'appli téléphone</button>
       <button class="warn" id="btnLogout">Verrouiller</button>
@@ -169,6 +185,8 @@
           <button id="cSiren">🔊 Sirène (30 s)</button>
           <button id="cLock">🔒 Verrouiller l'appli</button>
           <button id="cPing">📡 Actualiser la position</button>
+          <button id="cLost" class="warn">🆘 Mode Perdu</button>
+          <button id="cUnlost" class="ghost">✅ Lever Mode Perdu</button>
           <button id="cWipe" class="warn">🧹 Effacer les données</button>
           <button id="cDelete" class="warn">🗑️ Supprimer l'appareil</button>
           <button id="cPdf" class="ghost" style="grid-column:1 / -1;">📄 Export PDF du journal (preuve pour plainte)</button>
@@ -205,6 +223,86 @@
         </details>
       </div>
     </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary style="cursor:pointer;font-size:.95rem;font-weight:700;color:#cfe0ff;">⚙️ Paramètres &amp; protection (fréquences, Mode Perdu, nom d'appareil, code maître)</summary>
+      <div style="margin-top:12px;">
+        <h2 style="margin-top:4px;">1. Renommer l'appareil sélectionné</h2>
+        <div class="webhook-row">
+          <input id="renameDev" placeholder="Nouveau nom (ex. Téléphone de Awa)">
+          <button class="ghost" id="btnRename">Renommer</button>
+        </div>
+        <div class="wh-msg" id="renameMsg"></div>
+
+        <h2 style="margin-top:16px;">2. Réglages de suivi &amp; batterie faible</h2>
+        <div class="cfg-grid">
+          <div>
+            <label for="cfgGps">Fréquence d'envoi GPS</label>
+            <select id="cfgGps">
+              <option value="10">Toutes les 10 s (précis)</option>
+              <option value="30">Toutes les 30 s</option>
+              <option value="60">Toutes les 1 min</option>
+              <option value="300">Toutes les 5 min (économe)</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfgPhoto">Fréquence photo auto (caméra active)</label>
+            <select id="cfgPhoto">
+              <option value="1">Toutes les 1 min</option>
+              <option value="2">Toutes les 2 min</option>
+              <option value="5">Toutes les 5 min</option>
+              <option value="10">Toutes les 10 min</option>
+              <option value="15">Toutes les 15 min</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfgBat">Alerte batterie faible (« Dernier souffle »)</label>
+            <select id="cfgBat">
+              <option value="10">À 10 %</option>
+              <option value="15">À 15 % (recommandé)</option>
+              <option value="20">À 20 %</option>
+              <option value="25">À 25 %</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfgRet">Conservation des photos serveur</label>
+            <select id="cfgRet">
+              <option value="7">7 jours</option>
+              <option value="30">30 jours (recommandé)</option>
+              <option value="90">90 jours</option>
+              <option value="0">Illimitée</option>
+            </select>
+          </div>
+        </div>
+        <label for="cfgLostMsg">Message affiché sur le téléphone en Mode Perdu</label>
+        <textarea id="cfgLostMsg" maxlength="300" placeholder="Ce téléphone est perdu ou volé. Merci de contacter immédiatement son propriétaire."></textarea>
+        <label for="cfgLostTel">Téléphone de contact affiché en Mode Perdu (cliquable)</label>
+        <input id="cfgLostTel" maxlength="60" placeholder="Ex. +244 …">
+        <button id="btnSaveCfg" style="margin-top:12px;">Enregistrer les réglages</button>
+        <div class="wh-msg" id="cfgMsg"></div>
+
+        <h2 style="margin-top:18px;">3. Changer le code maître</h2>
+        <div class="cfg-grid">
+          <div>
+            <label for="pinOld">Code actuel</label>
+            <input id="pinOld" type="password" inputmode="numeric" placeholder="••••">
+          </div>
+          <div>
+            <label for="pinNew">Nouveau code (6+ chiffres recommandé)</label>
+            <input id="pinNew" type="password" inputmode="numeric" placeholder="••••••">
+          </div>
+        </div>
+        <button class="ghost" id="btnChangePin" style="margin-top:10px;">Mettre à jour le code maître</button>
+        <div class="wh-msg" id="pinMsg"></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>🚨 Signalements de vol reçus (/urgence) <span class="badge" id="reportCount">0</span></h2>
+    <div id="reportsBox"><div class="empty">Aucun signalement pour l'instant.</div></div>
   </div>
 
   <div class="card">
@@ -306,6 +404,12 @@ async function loadSettings() {
     $("webhookSecret").placeholder = s.webhook_secret_set
       ? "Secret enregistré (laisser vide pour conserver)"
       : "Optionnel — laissez vide si non utilisé";
+    $("cfgGps").value = String(s.gps_interval_s || 10);
+    $("cfgPhoto").value = String(s.photo_interval_min || 2);
+    $("cfgBat").value = String(s.low_battery_pct || 15);
+    $("cfgRet").value = String(s.photo_retention_days ?? 30);
+    $("cfgLostMsg").value = s.lost_message || "";
+    $("cfgLostTel").value = s.lost_contact || "";
     const badge = $("whStatus");
     if (s.webhook && s.smtp_configured) {
       badge.textContent = "Webhook + SMTP actifs";
@@ -324,12 +428,61 @@ async function loadSettings() {
   } catch {}
 }
 
+async function loadReports() {
+  try {
+    const rows = await api("/api/reports");
+    $("reportCount").textContent = rows.length;
+    const box = $("reportsBox");
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty">Aucun signalement pour l'instant.</div>`;
+      return;
+    }
+    box.innerHTML = rows.map((r) => {
+      const bCls = r.status === "clos" ? "ok" : (r.status === "en_cours" ? "warn" : "err");
+      const simTxt = r.has_sim === "non" ? "Sans SIM (Wi-Fi)" : (r.has_sim === "oui" ? "SIM active" : "SIM inconnue");
+      return `<div class="rep-item" data-id="${Number(r.id)}">
+        <div class="rep-head">
+          <b>${esc(r.brand_model)}</b>
+          ${r.color ? `<span class="badge">${esc(r.color)}</span>` : ""}
+          <span class="badge ${bCls}">${esc(r.status)}</span>
+          <span class="sub" style="margin-left:auto;">${esc(fmt(r.created_at * 1000))}</span>
+        </div>
+        <div><b>Victime :</b> ${esc(r.full_name)} · ${esc(r.phone || "—")}${r.email ? " · " + esc(r.email) : ""}</div>
+        <div><b>IMEI :</b> ${esc(r.imei || "non renseigné")} · <b>Réseau :</b> ${esc(simTxt)}</div>
+        <div><b>Lieu / date :</b> ${esc(r.place || "—")} ${r.stolen_at ? "(" + esc(r.stolen_at) + ")" : ""}</div>
+        ${r.notes ? `<div style="color:#a9b9d8;margin-top:4px;">${esc(r.notes)}</div>` : ""}
+        <div class="rep-actions">
+          <select data-rep-status="${Number(r.id)}">
+            <option value="nouveau" ${r.status === "nouveau" ? "selected" : ""}>Nouveau</option>
+            <option value="en_cours" ${r.status === "en_cours" ? "selected" : ""}>En cours</option>
+            <option value="clos" ${r.status === "clos" ? "selected" : ""}>Clos</option>
+          </select>
+          <button class="warn" data-rep-del="${Number(r.id)}">Supprimer</button>
+        </div>
+      </div>`;
+    }).join("");
+    box.querySelectorAll("select[data-rep-status]").forEach((sel) => {
+      sel.onchange = () => api("/api/reports/" + sel.dataset.repStatus, {
+        method: "PATCH", body: JSON.stringify({ status: sel.value }),
+      }).then(loadReports).catch((e) => alert("Erreur : " + e.message));
+    });
+    box.querySelectorAll("button[data-rep-del]").forEach((btn) => {
+      btn.onclick = () => {
+        if (!confirm("Supprimer ce signalement ?")) return;
+        api("/api/reports/" + btn.dataset.repDel, { method: "DELETE" })
+          .then(loadReports).catch((e) => alert("Erreur : " + e.message));
+      };
+    });
+  } catch {}
+}
+
 async function enter() {
   $("gate").style.display = "none";
   $("main").hidden = false;
   await loadSettings();
+  await loadReports();
   await refresh();
-  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  setInterval(() => { if (!document.hidden) { refresh(); loadReports(); } }, 5000);
 }
 
 /* ---------- Map ---------- */
@@ -466,10 +619,13 @@ function renderDevices() {
     return;
   }
   box.innerHTML = devices.map((d) => {
-    const cls = !d.last_ts ? "dead" : (Date.now() - d.last_ts > 300000 ? "old" : "");
+    const ageMs = d.last_ts ? (Date.now() - d.last_ts) : Infinity;
+    const cls = !d.last_ts || ageMs > 600000 ? "dead" : (ageMs > 120000 ? "old" : "");
+    const stTxt = !d.last_ts ? "jamais vu" : (ageMs > 600000 ? "hors ligne" : (ageMs > 120000 ? "ralenti" : "en ligne"));
+    const lostBadge = d.lost_mode ? ` <span class="badge err" style="margin-left:auto;">PERDU</span>` : "";
     return `<div class="dev ${d.device_id === selected ? "sel" : ""}" data-id="${esc(d.device_id)}">
-      <div class="n"><span class="sos ${cls}"></span>${esc(d.name)}</div>
-      <div class="m">Position : ${ago(d.last_ts)}<br>Batterie : ${d.battery != null ? esc(d.battery) + " %" : "—"} · ${Number(d.photos) || 0} photo(s)</div>
+      <div class="n"><span class="sos ${cls}"></span>${esc(d.name)}${lostBadge}</div>
+      <div class="m">${stTxt} · ${ago(d.last_ts)}<br>Batterie : ${d.battery != null ? esc(d.battery) + " %" : "—"} · ${Number(d.photos) || 0} photo(s)</div>
     </div>`;
   }).join("");
   box.querySelectorAll(".dev").forEach((el) => {
@@ -531,6 +687,8 @@ $("cPhoto").onclick = () => sendCmd("photo", "Prendre une photo maintenant ?");
 $("cSiren").onclick = () => sendCmd("siren", "Déclencher la sirène pendant 30 secondes ?");
 $("cLock").onclick = () => sendCmd("lock", "Verrouiller l'application du téléphone ?");
 $("cPing").onclick = () => sendCmd("ping", "Demander la position actuelle ?");
+$("cLost").onclick = () => sendCmd("lost", "Activer le Mode Perdu plein écran sur ce téléphone (avec votre message et numéro de contact) ?");
+$("cUnlost").onclick = () => sendCmd("unlost", "Désactiver le Mode Perdu sur ce téléphone ?");
 $("cWipe").onclick = () => {
   if (!selected) return;
   if (!confirm("EFFACER définitivement toutes les photos et positions de cet appareil sur le serveur ?")) return;
@@ -547,8 +705,70 @@ $("cDelete").onclick = () => {
 };
 
 /* ---------- Misc ---------- */
+$("btnUrgence").onclick = () => window.open("/urgence", "_blank");
 $("btnNight").onclick = () => window.open("/nuit", "_blank");
 $("btnApp").onclick = () => window.open("/app", "_blank");
+$("btnRename").onclick = async () => {
+  const msg = $("renameMsg");
+  if (!selected) { msg.className = "wh-msg err"; msg.textContent = "Aucun appareil sélectionné."; return; }
+  const name = $("renameDev").value.trim();
+  if (!name) { msg.className = "wh-msg err"; msg.textContent = "Entrez un nom."; return; }
+  try {
+    await api("/api/devices/" + encodeURIComponent(selected), { method: "PATCH", body: JSON.stringify({ name }) });
+    msg.className = "wh-msg ok";
+    msg.textContent = "Appareil renommé.";
+    $("renameDev").value = "";
+    refresh();
+  } catch (e) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Erreur : " + e.message;
+  }
+};
+$("btnSaveCfg").onclick = async () => {
+  const msg = $("cfgMsg");
+  msg.className = "wh-msg";
+  msg.textContent = "Enregistrement…";
+  try {
+    await api("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        gps_interval_s: Number($("cfgGps").value),
+        photo_interval_min: Number($("cfgPhoto").value),
+        low_battery_pct: Number($("cfgBat").value),
+        photo_retention_days: Number($("cfgRet").value),
+        lost_message: $("cfgLostMsg").value.trim(),
+        lost_contact: $("cfgLostTel").value.trim(),
+      }),
+    });
+    msg.className = "wh-msg ok";
+    msg.textContent = "Réglages enregistrés (appliqués au téléphone dans la minute).";
+    loadSettings();
+  } catch (e) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Erreur : " + e.message;
+  }
+};
+$("btnChangePin").onclick = async () => {
+  const msg = $("pinMsg");
+  const cur = $("pinOld").value.trim(), np = $("pinNew").value.trim();
+  if (!cur || np.length < 4) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Saisissez le code actuel et un nouveau code (4 caractères min).";
+    return;
+  }
+  try {
+    await api("/api/pin", { method: "POST", body: JSON.stringify({ current_pin: cur, new_pin: np }) });
+    PIN = np;
+    localStorage.setItem("av_pin", np);
+    $("pinOld").value = "";
+    $("pinNew").value = "";
+    msg.className = "wh-msg ok";
+    msg.textContent = "Code maître mis à jour.";
+  } catch (e) {
+    msg.className = "wh-msg err";
+    msg.textContent = "Erreur : " + e.message;
+  }
+};
 $("cPdf").onclick = async () => {
   if (!selected) return;
   const btn = $("cPdf");

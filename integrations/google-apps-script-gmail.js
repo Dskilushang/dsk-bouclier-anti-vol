@@ -38,11 +38,16 @@ function doPost(e) {
     const lines = [
       "Alerte Bouclier Anti-Vol",
       "-----------------------",
-      "Appareil : " + (data.device || "Inconnu"),
+      "Appareil / Dossier : " + (data.device || "Inconnu"),
       "Événement : " + (data.event || data.type || "photo"),
-      "Type : " + (data.auto ? "Capture automatique" : "Capture manuelle / test"),
+      "Type : " + (data.auto ? "Automatique" : "Manuel / test"),
       "Date : " + (data.timestamp_local || data.timestamp_iso || new Date().toISOString()),
     ];
+
+    if (data.message) {
+      lines.push("");
+      lines.push(data.message);
+    }
 
     if (data.maps_url) {
       lines.push("Position : " + data.lat + ", " + data.lng);
