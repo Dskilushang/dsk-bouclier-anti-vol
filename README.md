@@ -9,7 +9,7 @@ Tous les fichiers sont à la racine du dépôt (aucun sous-dossier nécessaire) 
 
 | Fichier | Rôle |
 |---|---|
-| `app.py` | Serveur Flask + base SQLite : toute l'API (localisation, photos, commandes) |
+| `app.py` | Serveur Flask et API (SQLite local ou Turso selon configuration) |
 | `dashboard.html` | Tableau de bord web : carte en direct, galerie photos, commandes à distance |
 | `app.html` | Appli téléphone (PWA) : GPS, caméra frontale, sirène, verrouillage, effacement |
 | `manifest.json` | Configuration « installer sur l'écran d'accueil » (PWA) |
@@ -25,7 +25,7 @@ Tous les fichiers sont à la racine du dépôt (aucun sous-dossier nécessaire) 
 | `docs/WEBHOOK-GMAIL.md` | Guide de configuration Gmail (Apps Script, Make, Zapier, n8n, SMTP) |
 | `gunicorn.conf.py`, `Procfile`, `Dockerfile`, `docker-compose.yml`, `render.yaml` | Déploiement production |
 | `deploy/Caddyfile`, `deploy/nginx-antivol.conf` | Reverse proxy HTTPS de production |
-| `scripts/backup.py` | Sauvegarde à chaud SQLite + `uploads/` |
+| `scripts/backup.py` | Sauvegarde SQLite locale uniquement (refuse explicitement le mode Turso) |
 | `docs/DEPLOIEMENT.md` | Guide de déploiement, sauvegardes et checklist sécurité |
 | `.env.example` | Modèle des variables d'environnement de production |
 
@@ -64,9 +64,29 @@ Commandes à distance : photo, sirène 30 s, verrouillage de l'appli, actualisat
 **Lire d'abord [`CAHIER-DES-CHARGES.md`](CAHIER-DES-CHARGES.md)** : spécifications
 complètes, modèle de données, API, sécurité et feuille de route.
 
-Projet fonctionnel, durci pour la production et testé.
+État de validation : les contrôles automatisés et la sécurité doivent être vérifiés sur la branche et l'environnement de déploiement avant toute mise en production.
 - Relais Gmail prêt : voir [`docs/WEBHOOK-GMAIL.md`](docs/WEBHOOK-GMAIL.md) et [`integrations/google-apps-script-gmail.js`](integrations/google-apps-script-gmail.js) (ou SMTP Gmail direct via variables d'environnement)
 - Déploiement production prêt : voir [`docs/DEPLOIEMENT.md`](docs/DEPLOIEMENT.md) (`gunicorn.conf.py`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, `scripts/backup.py`)
 - Export PDF du journal (positions + photos) : bouton **« Export PDF du journal »** dans le tableau de bord (`GET /api/export/<id>/pdf`)
 - Bouclier de nuit (masquage sonore anti-tapage + journal de décibels local) : accessible sur `/nuit`
 - Reste à faire côté utilisateur : coller votre URL Gmail personnelle et choisir l'hébergeur HTTPS
+
+
+## Stockage et sauvegardes
+
+- Configurez **les deux** variables `TURSO_DATABASE_URL` et `TURSO_AUTH_TOKEN`, ou aucune. Une configuration partielle arrête maintenant le démarrage au lieu de basculer silencieusement vers SQLite.
+- Le script `scripts/backup.py` ne sauvegarde que SQLite local. En mode Turso, il s'arrête volontairement avec un code d'erreur : il ne produit pas une archive incomplète présentée comme une sauvegarde valide.
+- Avant production, définissez et testez une procédure d'export/restauration Turso couvrant les tables et les blobs `photo_blobs`. La sauvegarde Turso automatisée n'est pas fournie par ce script.
+- Les écritures Turso ne sont plus automatiquement répétées après une erreur réseau ambiguë. L'appelant doit vérifier l'état avant de relancer une opération.
+
+## Webhooks sortants
+
+Les cibles webhook sont refusées si une adresse DNS résolue n'est pas globalement routable, si la résolution DNS échoue, ou si l'URL contient des identifiants. Les redirections HTTP sont désactivées. `ALLOW_LOCAL_WEBHOOK=1` désactive volontairement cette restriction et ne doit pas être activé sur un service public. Une protection complète contre le DNS rebinding exige également des règles de sortie réseau (egress) au niveau de l'hébergeur.
+
+## Tests de développement
+
+```bash
+python -m pip install -r requirements-dev.txt
+ruff check --select E9,F63,F7,F82 app.py turso_db.py scripts tests
+pytest -q
+```
