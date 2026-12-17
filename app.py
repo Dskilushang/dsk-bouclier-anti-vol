@@ -81,6 +81,12 @@ if TRUST_PROXY:
 
 TURSO_DATABASE_URL = os.environ.get("TURSO_DATABASE_URL", "").strip()
 TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+if bool(TURSO_DATABASE_URL) != bool(TURSO_AUTH_TOKEN):
+    raise RuntimeError(
+        "Configuration Turso incomplete : TURSO_DATABASE_URL et "
+        "TURSO_AUTH_TOKEN doivent être renseignés ensemble. "
+        "Refus du repli silencieux vers SQLite."
+    )
 USE_TURSO = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
 
 _lock = threading.Lock()
@@ -402,25 +408,47 @@ def validate_webhook_url(url):
 
 
 def _is_safe_connect_target(url):
-    parsed = urllib.parse.urlparse(url)
-    host = (parsed.hostname or "").lower().strip()
-    if host in BLOCKED_META_HOSTS:
-        return False
-    if ALLOW_LOCAL_WEBHOOK:
-        return True
+    """Fail closed for webhook targets resolving to any non-global address.
+
+    Note: urllib performs its own DNS lookup after this check. Redirects are
+    disabled below; production deployments needing protection against DNS
+    rebinding should additionally enforce egress restrictions at network level.
+    """
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-    except socket.gaierror:
-        return True  # Let urlopen report the DNS failure cleanly
-    for info in infos:
-        addr = info[4][0]
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme not in ("https", "http") or not parsed.hostname:
+            return False
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        if host in BLOCKED_META_HOSTS:
+            return False
+        if ALLOW_LOCAL_WEBHOOK:
+            return True
         try:
-            ip = ipaddress.ip_address(addr)
-            if ip.is_link_local:
-                return False
+            addresses = [ipaddress.ip_address(host)]
         except ValueError:
-            continue
-    return True
+            try:
+                infos = socket.getaddrinfo(
+                    host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
+            except (OSError, socket.gaierror, ValueError):
+                return False
+            addresses = []
+            for info in infos:
+                try:
+                    addresses.append(ipaddress.ip_address(info[4][0].split("%", 1)[0]))
+                except (ValueError, IndexError, TypeError):
+                    return False
+        return bool(addresses) and all(addr.is_global for addr in addresses)
+    except (ValueError, TypeError):
+        return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def _log_delivery(channel, event, device_id, status_code, ok, error, latency_ms):
@@ -539,8 +567,9 @@ def _send_webhook_once(url, payload, secret="", timeout=15):
         sig = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         headers["X-Webhook-Signature"] = f"sha256={sig}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    opener = urllib.request.build_opener(_NoRedirect())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             code = resp.getcode()
             resp_body = resp.read(2048).decode("utf-8", "ignore").strip()
             ok = 200 <= code < 300

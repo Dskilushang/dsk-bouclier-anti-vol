@@ -88,7 +88,7 @@ sudo certbot --nginx -d antivol.votre-domaine.com
 
 ## Sauvegardes et restauration
 
-Un script de sauvegarde à chaud (SQLite online backup + dossier `uploads/`) est fourni :
+Le script fourni réalise uniquement une sauvegarde SQLite locale (SQLite online backup + dossier `uploads/`). **Il ne sauvegarde pas Turso ni la table `photo_blobs`.** Si `TURSO_DATABASE_URL` ou `TURSO_AUTH_TOKEN` est défini, le script s'arrête volontairement au lieu de produire une archive incomplète.
 
 ```bash
 # Sauvegarde manuelle (conserve les 7 dernières archives par défaut)
@@ -98,7 +98,7 @@ ANTIVOL_DATA_DIR=/data BACKUP_DIR=/backups python3 scripts/backup.py
 0 3 * * * docker exec bouclier-anti-vol python scripts/backup.py
 ```
 
-**Restauration** : arrêtez le service, extrayez l'archive `.tar.gz` dans
+**Restauration SQLite uniquement** : arrêtez le service, extrayez l'archive `.tar.gz` dans
 `ANTIVOL_DATA_DIR` (`antivol.db` + `uploads/`), supprimez d'éventuels anciens
 fichiers `antivol.db-wal` / `antivol.db-shm`, puis redémarrez le service.
 
@@ -123,3 +123,17 @@ fichiers `antivol.db-wal` / `antivol.db-shm`, puis redémarrez le service.
 > **Évolution multi-utilisateurs** : si le projet doit un jour protéger plusieurs
 > comptes utilisateurs indépendants, migrer SQLite vers PostgreSQL (ex. Supabase)
 > et les fichiers `uploads/` vers un stockage objet privé.
+
+
+### Sauvegarde Turso — procédure obligatoire avant production
+
+Aucune sauvegarde Turso automatisée ni procédure de restauration Turso n'est actuellement implémentée dans ce dépôt. Ne considérez pas les archives produites par `scripts/backup.py` comme une sauvegarde de la production lorsque le backend est Turso. Avant d'activer ou de maintenir ce mode en production :
+
+1. Définissez une procédure d'export cohérente avec la version de la CLI Turso/libSQL utilisée et vérifiez son résultat sur une base de test.
+2. Incluez explicitement les données binaires de `photo_blobs`, pas seulement les lignes de métadonnées.
+3. Stockez les exports hors du service Render et chiffrez-les au repos.
+4. Effectuez une restauration sur une base Turso distincte.
+5. Vérifiez le nombre de lignes, le nombre de blobs et l'ouverture effective d'un échantillon de photos.
+6. Consignez la date, la durée et le résultat du dernier exercice de restauration.
+
+Ne déployez pas de commande d'export non vérifiée directement sur la base de production.
