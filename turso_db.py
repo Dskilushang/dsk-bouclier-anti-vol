@@ -2,7 +2,6 @@
 
 import base64
 import json
-import time
 import urllib.error
 import urllib.request
 
@@ -65,7 +64,13 @@ class TursoClient:
         if not self.pipeline_url or not self.auth_token:
             raise ValueError("TURSO_DATABASE_URL et TURSO_AUTH_TOKEN sont requis.")
 
-    def pipeline(self, stmts, retries=2):
+    def pipeline(self, stmts):
+        """Execute a pipeline once.
+
+        Do not automatically retry writes: after a timeout the server may have
+        committed the operation even though the response was lost. The caller
+        must resolve ambiguous outcomes using an idempotency key or a read.
+        """
         requests_body = []
         for sql, args in stmts:
             stmt = {"sql": sql}
@@ -79,33 +84,22 @@ class TursoClient:
             "Content-Type": "application/json",
             "User-Agent": "BouclierAntiVol/1.3.0",
         }
-
-        last_err = None
-        for attempt in range(retries):
-            req = urllib.request.Request(
-                self.pipeline_url, data=body, headers=headers, method="POST"
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                break
-            except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf-8", "ignore")[:300]
-                last_err = RuntimeError(f"Turso HTTP {e.code}: {detail}")
-                if e.code >= 500 and attempt + 1 < retries:
-                    time.sleep(0.4)
-                    continue
-                raise last_err
-            except Exception as e:
-                last_err = e
-                if attempt + 1 < retries:
-                    time.sleep(0.4)
-                    continue
-                raise
-        else:
-            raise last_err
+        req = urllib.request.Request(
+            self.pipeline_url, data=body, headers=headers, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:300]
+            raise RuntimeError(f"Turso HTTP {e.code}: {detail}") from e
 
         results = data.get("results", [])
+        if len(results) < len(stmts):
+            raise RuntimeError(
+                f"Réponse Turso incomplète : {len(results)} résultat(s) "
+                f"pour {len(stmts)} instruction(s)."
+            )
         out = []
         for res in results[: len(stmts)]:
             if res.get("type") == "error":
