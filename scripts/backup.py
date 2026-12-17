@@ -16,6 +16,15 @@ KEEP = max(1, int(os.environ.get("BACKUP_KEEP", "7")))
 
 
 def main():
+    if os.environ.get("TURSO_DATABASE_URL", "").strip() or os.environ.get("TURSO_AUTH_TOKEN", "").strip():
+        print(
+            "ERREUR : scripts/backup.py sauvegarde uniquement SQLite local. "
+            "Aucune archive Turso n'a été créée. Utilisez une procédure "
+            "d'export Turso vérifiée et sauvegardez également photo_blobs.",
+            file=sys.stderr,
+        )
+        return 2
+
     db_path = DATA_DIR / "antivol.db"
     uploads_dir = DATA_DIR / "uploads"
 
