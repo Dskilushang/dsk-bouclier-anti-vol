@@ -26,10 +26,10 @@ from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from report_pdf import build_device_pdf, safe_pdf_filename
+from report_pdf import build_device_pdf, build_incident_pdf, safe_pdf_filename
 from turso_db import TursoClient
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 STARTED_AT = time.time()
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -87,6 +87,8 @@ _lock = threading.Lock()
 _rate_lock = threading.Lock()
 _rate_buckets = defaultdict(deque)
 _last_cleanup = 0.0
+_last_imei_cleanup = 0.0
+_imei_alert_lock = threading.Lock()
 
 SCHEMA_STATEMENTS = [
     "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)",
@@ -116,7 +118,21 @@ SCHEMA_STATEMENTS = [
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       full_name TEXT, phone TEXT, email TEXT, brand_model TEXT, color TEXT,
       imei TEXT, has_sim TEXT, stolen_at TEXT, place TEXT, notes TEXT,
-      status TEXT DEFAULT 'nouveau', created_at REAL
+      status TEXT DEFAULT 'nouveau', imei_status TEXT DEFAULT 'non_verifie', created_at REAL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_reports_imei ON reports(imei)",
+    """CREATE TABLE IF NOT EXISTS imei_searches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      imei TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_imei_searches_created ON imei_searches(created_at DESC)",
+    """CREATE TABLE IF NOT EXISTS imei_search_alerts (
+      imei TEXT PRIMARY KEY, last_sent REAL NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS evidence_documents (
+      document_id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject_ref TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL,
+      pdf_sha256 TEXT NOT NULL, created_at REAL NOT NULL
     )""",
 ]
 
@@ -129,6 +145,9 @@ if USE_TURSO:
             _tcols = {r.get("name") for r in turso.query("PRAGMA table_info(devices)")}
             if "lost_mode" not in _tcols:
                 turso.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+            _rcols = {r.get("name") for r in turso.query("PRAGMA table_info(reports)")}
+            if "imei_status" not in _rcols:
+                turso.execute("ALTER TABLE reports ADD COLUMN imei_status TEXT DEFAULT 'non_verifie'")
             break
         except Exception:
             if _attempt == 2:
@@ -148,6 +167,10 @@ else:
     _dev_cols = {r[1] for r in db.execute("PRAGMA table_info(devices)").fetchall()}
     if "lost_mode" not in _dev_cols:
         db.execute("ALTER TABLE devices ADD COLUMN lost_mode INTEGER DEFAULT 0")
+        db.commit()
+    _report_cols = {r[1] for r in db.execute("PRAGMA table_info(reports)").fetchall()}
+    if "imei_status" not in _report_cols:
+        db.execute("ALTER TABLE reports ADD COLUMN imei_status TEXT DEFAULT 'non_verifie'")
         db.commit()
 
 
@@ -444,6 +467,61 @@ def _format_ts(ts_ms):
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ"), dt.strftime("%d/%m/%Y %H:%M:%S UTC")
 
 
+def normalize_imei(value):
+    if value is None:
+        return ""
+    raw = str(value).strip()
+    if not raw:
+        return ""
+    if len(raw) > 24:
+        return None
+    if not re.fullmatch(r"[0-9\s-]+", raw):
+        return None
+    return re.sub(r"[\s-]+", "", raw)
+
+
+def is_valid_imei(value):
+    digits = normalize_imei(value)
+    if digits is None or len(digits) != 15:
+        return False
+    total = 0
+    for offset, char in enumerate(reversed(digits)):
+        digit = int(char)
+        if offset % 2:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
+def _canonical_json(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def create_evidence_pdf(kind, subject_ref, snapshot, pdf_builder):
+    document_id = secrets.token_urlsafe(24)
+    snapshot = dict(snapshot)
+    snapshot["document_id"] = document_id
+    snapshot_json = _canonical_json(snapshot)
+    snapshot_sha256 = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
+    base = PUBLIC_BASE_URL or request.url_root.rstrip("/")
+    verification_url = base + "/verifier?" + urllib.parse.urlencode({"dossier": document_id})
+    certificate = {
+        "document_id": document_id,
+        "snapshot_sha256": snapshot_sha256,
+        "verification_url": verification_url,
+    }
+    pdf_bytes = pdf_builder(certificate)
+    pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    execute(
+        "INSERT INTO evidence_documents(document_id,kind,subject_ref,snapshot_json,"
+        "snapshot_sha256,pdf_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+        (document_id, kind, str(subject_ref), snapshot_json, snapshot_sha256, pdf_sha256, time.time()),
+    )
+    return pdf_bytes
+
+
 def build_photo_payload(
     *,
     event,
@@ -714,6 +792,8 @@ def security_and_cors(resp):
     resp.headers["Referrer-Policy"] = "no-referrer"
     if request.path == "/nuit":
         resp.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=(self)"
+    elif request.path == "/verifier":
+        resp.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
     else:
         resp.headers["Permissions-Policy"] = "geolocation=(self), camera=(self), microphone=()"
     if STRICT_FRAME_HEADERS:
@@ -763,6 +843,11 @@ def night_shield():
 @app.route("/urgence")
 def urgence_page():
     return send_from_directory(BASE, "urgence.html")
+
+
+@app.route("/verifier")
+def imei_verifier_page():
+    return send_from_directory(BASE, "verifier.html")
 
 
 @app.route("/manifest.json")
@@ -1018,6 +1103,7 @@ def rename_device(dev_id):
 @admin_required
 def delete_device(dev_id):
     delete_photo_blobs([p["file"] for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,))])
+    execute("DELETE FROM evidence_documents WHERE kind='device_log' AND subject_ref=?", (dev_id,))
     execute("DELETE FROM devices WHERE device_id=?", (dev_id,))
     execute("DELETE FROM locations WHERE device_id=?", (dev_id,))
     execute("DELETE FROM photos WHERE device_id=?", (dev_id,))
@@ -1051,9 +1137,33 @@ def export_device_pdf(dev_id):
     pics = query(
         "SELECT * FROM photos WHERE device_id=? ORDER BY ts DESC LIMIT 200", (dev_id,)
     )
-    for p in pics[:20]:
-        ensure_photo_local(p["file"])
-    pdf_bytes = build_device_pdf(dev, locs, pics, UPLOADS)
+    photo_manifest = []
+    for index, photo in enumerate(pics):
+        item = {
+            key: photo.get(key)
+            for key in ("id", "file", "lat", "lng", "ts", "auto")
+        }
+        if index < 20 and ensure_photo_local(photo["file"]):
+            try:
+                with open(os.path.join(UPLOADS, photo["file"]), "rb") as photo_file:
+                    item["content_sha256"] = hashlib.sha256(photo_file.read()).hexdigest()
+            except OSError:
+                item["content_sha256"] = None
+        photo_manifest.append(item)
+    snapshot = {
+        "schema": 1,
+        "kind": "device_log",
+        "generated_at": int(time.time()),
+        "device": dev,
+        "locations": locs,
+        "photos": photo_manifest,
+    }
+    pdf_bytes = create_evidence_pdf(
+        "device_log",
+        dev_id,
+        snapshot,
+        lambda certificate: build_device_pdf(dev, locs, pics, UPLOADS, certificate=certificate),
+    )
     fname = safe_pdf_filename(dev.get("name"))
     return Response(
         pdf_bytes,
@@ -1080,6 +1190,7 @@ def photos(dev_id):
 @admin_required
 def wipe_data(dev_id):
     delete_photo_blobs([p["file"] for p in query("SELECT file FROM photos WHERE device_id=?", (dev_id,))])
+    execute("DELETE FROM evidence_documents WHERE kind='device_log' AND subject_ref=?", (dev_id,))
     execute("DELETE FROM photos WHERE device_id=?", (dev_id,))
     execute("DELETE FROM locations WHERE device_id=?", (dev_id,))
     return jsonify({"ok": True})
@@ -1168,6 +1279,150 @@ def post_alert():
     return jsonify({"ok": True})
 
 
+@app.route("/api/imei/check", methods=["POST"])
+@rate_limit("imei_check", 20, 300)
+def check_imei():
+    body = request.get_json(silent=True) or {}
+    imei = normalize_imei(body.get("imei", ""))
+    if not imei or not is_valid_imei(imei):
+        return jsonify({"error": "Entrez un IMEI valide de 15 chiffres (contrôle Luhn)."}), 400
+
+    reviewed = query(
+        "SELECT 1 AS found FROM reports WHERE imei=? AND imei_status='documents_examines' LIMIT 1",
+        (imei,), one=True,
+    )
+    unverified = None if reviewed else query(
+        "SELECT 1 AS found FROM reports WHERE imei=? "
+        "AND (imei_status='non_verifie' OR imei_status IS NULL) LIMIT 1",
+        (imei,), one=True,
+    )
+    if reviewed:
+        status = "signale_documents_examines"
+        message = (
+            "Un signalement IMEI est présent dans le registre DSK et des documents ont été "
+            "examinés par DSK. Cela ne constitue pas une décision officielle ni une preuve "
+            "définitive de vol ou de propriété. Vérifiez auprès de l'opérateur et des autorités."
+        )
+    elif unverified:
+        status = "signale_non_verifie"
+        message = (
+            "Un signalement IMEI a été déposé dans le registre DSK, mais il n'a pas été vérifié. "
+            "Ne concluez pas seul : demandez les justificatifs au vendeur et vérifiez auprès de "
+            "l'opérateur et des autorités compétentes."
+        )
+    else:
+        status = "non_signale"
+        message = (
+            "Aucun signalement actif n'a été trouvé dans le registre DSK au moment de la vérification. "
+            "Cela ne garantit pas que le téléphone est légitime ni qu'il n'est signalé dans aucun autre registre."
+        )
+
+    now = time.time()
+    execute(
+        "INSERT INTO imei_searches(imei,status,created_at) VALUES(?,?,?)",
+        (imei, status, now),
+    )
+    global _last_imei_cleanup
+    with _imei_alert_lock:
+        if now - _last_imei_cleanup > 3600:
+            execute("DELETE FROM imei_searches WHERE created_at < ?", (now - 180 * 86400,))
+            _last_imei_cleanup = now
+        execute(
+            "DELETE FROM imei_searches WHERE id NOT IN "
+            "(SELECT id FROM imei_searches ORDER BY id DESC LIMIT 1000)"
+        )
+
+        mail_configured = bool(get_setting("webhook", "")) or smtp_configured()
+        last_alert = query("SELECT last_sent FROM imei_search_alerts WHERE imei=?", (imei,), one=True)
+        should_notify = bool(
+            status != "non_signale"
+            and mail_configured
+            and (not last_alert or now - float(last_alert.get("last_sent") or 0) >= 3600)
+        )
+        if should_notify:
+            execute(
+                "INSERT INTO imei_search_alerts(imei,last_sent) VALUES(?,?) "
+                "ON CONFLICT(imei) DO UPDATE SET last_sent=excluded.last_sent",
+                (imei, now),
+            )
+
+    if should_notify:
+        ts_ms = now * 1000
+        iso_ts, local_ts = _format_ts(ts_ms)
+        label = "documents examinés par DSK" if status == "signale_documents_examines" else "non vérifié"
+        base = PUBLIC_BASE_URL or request.url_root.rstrip("/")
+        notify({
+            "type": "imei_search",
+            "event": "imei_search",
+            "subject": f"[Bouclier Anti-Vol] Recherche d'un IMEI signalé — {imei}",
+            "device": "Recherche publique d'un IMEI signalé",
+            "device_id": "imei-search",
+            "message": (
+                f"L'IMEI {imei}, associé à un signalement DSK ({label}), vient d'être recherché "
+                f"sur le vérificateur public. Heure : {local_ts}. L'adresse IP et la position du "
+                "visiteur ne sont pas incluses dans cette alerte."
+            ),
+            "url": base + "/verifier",
+            "ts": ts_ms,
+            "timestamp_iso": iso_ts,
+            "timestamp_local": local_ts,
+            "lat": None,
+            "lng": None,
+            "maps_url": None,
+            "auto": True,
+        })
+
+    return jsonify({
+        "ok": True,
+        "imei_last4": imei[-4:],
+        "status": status,
+        "found": status != "non_signale",
+        "message": message,
+    })
+
+
+@app.route("/api/imei/searches")
+@admin_required
+def imei_searches():
+    rows = query(
+        "SELECT id,imei,status,created_at FROM imei_searches ORDER BY id DESC LIMIT 50"
+    )
+    return jsonify(rows)
+
+
+@app.route("/api/evidence/<document_id>")
+@rate_limit("evidence_verify", 60, 60)
+def verify_evidence_document(document_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}", document_id or ""):
+        return jsonify({"error": "Dossier introuvable."}), 404
+    row = query(
+        "SELECT kind,snapshot_json,snapshot_sha256,pdf_sha256,created_at "
+        "FROM evidence_documents WHERE document_id=?",
+        (document_id,), one=True,
+    )
+    if not row:
+        return jsonify({"error": "Dossier introuvable."}), 404
+    try:
+        parsed = json.loads(row["snapshot_json"])
+        actual_snapshot_hash = hashlib.sha256(_canonical_json(parsed).encode("utf-8")).hexdigest()
+        snapshot_ok = hmac.compare_digest(actual_snapshot_hash, str(row["snapshot_sha256"]))
+        report = parsed.get("report") if isinstance(parsed, dict) else None
+        imei = str((report or {}).get("imei") or "")
+        imei_last4 = imei[-4:] if len(imei) == 15 and imei.isdigit() else ""
+    except Exception:
+        snapshot_ok = False
+        imei_last4 = ""
+    return jsonify({
+        "ok": snapshot_ok,
+        "snapshot_integrity": snapshot_ok,
+        "kind": row["kind"],
+        "created_at": row["created_at"],
+        "snapshot_sha256": row["snapshot_sha256"],
+        "pdf_sha256": row["pdf_sha256"],
+        "imei_last4": imei_last4,
+    })
+
+
 @app.route("/api/report", methods=["POST"])
 @rate_limit("report", 5, 900)
 def submit_report():
@@ -1180,7 +1435,12 @@ def submit_report():
     email = str(b.get("email", "")).strip()[:120]
     brand_model = str(b.get("brand_model", "")).strip()[:100]
     color = str(b.get("color", "")).strip()[:50]
-    imei = re.sub(r"\D+", "", str(b.get("imei", "")))[:20]
+    raw_imei = str(b.get("imei", "")).strip()
+    if len(raw_imei) > 24:
+        return jsonify({"error": "IMEI trop long. Entrez les 15 chiffres, avec espaces ou tirets facultatifs."}), 400
+    imei = normalize_imei(raw_imei)
+    if imei is None or (imei and not is_valid_imei(imei)):
+        return jsonify({"error": "IMEI invalide : 15 chiffres requis avec un contrôle Luhn valide."}), 400
     has_sim = str(b.get("has_sim", "inconnu")).strip()[:20]
     if has_sim not in ("oui", "non", "inconnu"):
         has_sim = "inconnu"
@@ -1231,7 +1491,7 @@ def submit_report():
 def list_reports():
     rows = query(
         "SELECT id,full_name,phone,email,brand_model,color,imei,has_sim,"
-        "stolen_at,place,notes,status,created_at FROM reports ORDER BY id DESC LIMIT 100"
+        "stolen_at,place,notes,status,imei_status,created_at FROM reports ORDER BY id DESC LIMIT 100"
     )
     return jsonify(rows)
 
@@ -1242,13 +1502,69 @@ def manage_report(rep_id):
     if not query("SELECT 1 FROM reports WHERE id=?", (rep_id,), one=True):
         return jsonify({"error": "signalement inconnu"}), 404
     if request.method == "DELETE":
+        execute(
+            "DELETE FROM evidence_documents WHERE kind='incident_report' AND subject_ref=?",
+            (str(rep_id),),
+        )
         execute("DELETE FROM reports WHERE id=?", (rep_id,))
         return jsonify({"ok": True})
-    status = str((request.get_json(silent=True) or {}).get("status", "")).strip()
-    if status not in ("nouveau", "en_cours", "clos"):
-        return jsonify({"error": "statut invalide"}), 400
-    execute("UPDATE reports SET status=? WHERE id=?", (status, rep_id))
-    return jsonify({"ok": True, "status": status})
+    body = request.get_json(silent=True) or {}
+    updates = {}
+    if "status" in body:
+        status = str(body.get("status", "")).strip()
+        if status not in ("nouveau", "en_cours", "clos"):
+            return jsonify({"error": "statut invalide"}), 400
+        updates["status"] = status
+    if "imei_status" in body:
+        imei_status = str(body.get("imei_status", "")).strip()
+        if imei_status not in ("non_verifie", "documents_examines", "conteste", "retire"):
+            return jsonify({"error": "statut IMEI invalide"}), 400
+        updates["imei_status"] = imei_status
+    if not updates:
+        return jsonify({"error": "aucun changement fourni"}), 400
+    assignments = ", ".join(f"{key}=?" for key in updates)
+    execute(
+        f"UPDATE reports SET {assignments} WHERE id=?",
+        tuple(updates.values()) + (rep_id,),
+    )
+    return jsonify({"ok": True, **updates})
+
+
+@app.route("/api/reports/<int:rep_id>/pdf")
+@admin_required
+@rate_limit("report_pdf", 10, 60)
+def export_report_pdf(rep_id):
+    report = query("SELECT * FROM reports WHERE id=?", (rep_id,), one=True)
+    if not report:
+        return jsonify({"error": "signalement inconnu"}), 404
+
+    snapshot = {
+        "schema": 1,
+        "kind": "incident_report",
+        "generated_at": int(time.time()),
+        "report": {
+            key: report.get(key)
+            for key in (
+                "id", "full_name", "phone", "email", "brand_model", "color", "imei",
+                "has_sim", "stolen_at", "place", "notes", "status", "imei_status", "created_at",
+            )
+        },
+    }
+    pdf_bytes = create_evidence_pdf(
+        "incident_report",
+        rep_id,
+        snapshot,
+        lambda certificate: build_incident_pdf(report, certificate),
+    )
+    fname = safe_pdf_filename(f"dossier-{report.get('brand_model') or 'telephone'}")
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.route("/api/cmds")

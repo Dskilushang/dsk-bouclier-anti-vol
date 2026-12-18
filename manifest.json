@@ -6,7 +6,7 @@
   "background_color": "#0a0e1a",
   "theme_color": "#0a0e1a",
   "lang": "fr",
-  "description": "Localisation, photos et protection de votre telephone en cas de vol.",
+  "description": "Outils d'aide au suivi d'un téléphone avec application active et consentement du propriétaire.",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

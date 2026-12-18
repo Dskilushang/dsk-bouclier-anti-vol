@@ -19,7 +19,25 @@ Recommandé si vous n'avez pas de carte bancaire internationale :
   - `TURSO_DATABASE_URL` (`libsql://...turso.io`)
   - `TURSO_AUTH_TOKEN` (votre token secret)
 - Vérifiez sur `/healthz` : `"storage": "turso"` confirme que la base et les photos
-  (`photo_blobs`) survivent aux redémarrages et redéploiements Render !
+  (`photo_blobs`) survivent aux redémarrages et redéploiements Render.
+- Pour la v1.4, configurez aussi `PUBLIC_BASE_URL=https://votre-service.onrender.com` si vous voulez que les QR des PDF pointent toujours vers l'URL publique attendue (à défaut, l'application utilise l'hôte HTTPS reçu).
+
+### Vérification IMEI et dossiers PDF (v1.4)
+
+Après déploiement, ouvrez `/verifier` pour tester un IMEI valide. Le registre est celui des
+signalements déposés auprès de DSK uniquement, pas une liste mondiale/GSMA ni une interface
+de blocage opérateur. Une réponse « aucun signalement » ne certifie pas qu'un appareil est
+légitime. Le formulaire ne permet pas de joindre de fichiers : l'administrateur peut changer
+l'état après avoir examiné des justificatifs obtenus séparément; « documents examinés par DSK » ne vaut pas validation
+par la Police, le S.I.C. ou un opérateur.
+
+Depuis un signalement dans le tableau de bord, utilisez **Dossier + demande opérateur**.
+Le PDF est un modèle à compléter et à remettre directement à l'opérateur/aux autorités.
+Le QR permet de contrôler les empreintes SHA-256 stockées par DSK et d'afficher le hash du
+PDF original; ce n'est ni une signature électronique qualifiée ni une preuve officielle.
+Si vous supprimez le signalement ou effacez les données de l'appareil, les enregistrements
+QR liés sont supprimés aussi : les copies PDF déjà téléchargées ne seront alors plus
+vérifiables en ligne. Téléchargez et conservez le dossier avant tout effacement nécessaire.
 
 ---
 
