@@ -86,6 +86,10 @@
 <div class="card">
   <h2>1. Agir tout de suite avec les services officiels (gratuits)</h2>
   <div class="links">
+    <a class="qlink" href="/verifier">
+      <b>🔎 Vérifier un IMEI</b>
+      <span>Recherche indicative dans le registre DSK uniquement — ce n'est pas une liste officielle ou mondiale</span>
+    </a>
     <a class="qlink" href="https://www.google.com/android/find" target="_blank" rel="noopener">
       <b>📍 Google Localiser mon appareil</b>
       <span>Android — localiser, verrouiller, effacer même sans SIM (s'active dès le 1er Wi-Fi)</span>
@@ -151,7 +155,8 @@
       </div>
       <div>
         <label for="imei">Numéro IMEI (15 chiffres, optionnel)</label>
-        <input id="imei" inputmode="numeric" maxlength="20" placeholder="Ex. 35XXXXXXXXXXXXX">
+        <input id="imei" inputmode="numeric" maxlength="24" placeholder="Ex. 490154203237518">
+        <span class="note">L'IMEI est vérifié par contrôle Luhn. Le signalement sera marqué « non vérifié » jusqu'à examen par l'administrateur.</span>
       </div>
     </div>
     <div class="grid2">
@@ -180,9 +185,32 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+function normalizedImei(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (!/^[0-9\s-]+$/.test(raw)) return null;
+  return raw.replace(/[\s-]+/g, "");
+}
+function validImei(value) {
+  const digits = normalizedImei(value);
+  if (!digits || !/^[0-9]{15}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = digits.length - 1, offset = 0; i >= 0; i--, offset++) {
+    let digit = Number(digits[i]);
+    if (offset % 2) { digit *= 2; if (digit > 9) digit -= 9; }
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
 $("reportForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("btnSubmit"), msg = $("formMsg");
+  const rawImei = $("imei").value.trim();
+  if (rawImei && !validImei(rawImei)) {
+    msg.className = "msg err";
+    msg.textContent = "IMEI invalide : entrez 15 chiffres et vérifiez le contrôle Luhn, ou laissez le champ vide si vous ne le connaissez pas.";
+    return;
+  }
   msg.className = "msg";
   msg.textContent = "Envoi en cours…";
   btn.disabled = true;

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e1a">
+<meta name="description" content="Vérification indicative d'un IMEI et contrôle d'intégrité d'un dossier Bouclier Anti-Vol.">
+<title>Vérifier un IMEI · Bouclier Anti-Vol</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; padding: 20px; background: #0a0e1a; color: #e8edf7; font: 16px/1.55 system-ui, -apple-system, sans-serif; }
+  main { width: min(760px, 100%); margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin: 4px 0 18px; flex-wrap: wrap; }
+  .logo { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: linear-gradient(135deg,#3884ff,#1e50b4); font-size: 23px; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .sub { color: #8fa3c8; font-size: .86rem; }
+  .card { background: #111a2e; border: 1px solid #1e2c4a; border-radius: 16px; padding: 19px; margin: 14px 0; }
+  h2 { margin: 0 0 9px; color: #cfe0ff; font-size: 1.02rem; }
+  p { margin: 8px 0; }
+  label { display: block; color: #a9b9d8; font-size: .86rem; margin: 15px 0 5px; }
+  input { width: 100%; padding: 13px 14px; border: 1px solid #2a3c63; border-radius: 11px; background: #0c1424; color: #fff; font: inherit; letter-spacing: .07em; }
+  input:focus { outline: 2px solid #3884ff; outline-offset: 1px; }
+  button, .link { display: inline-block; border: 0; border-radius: 11px; padding: 11px 16px; margin-top: 12px; background: #3884ff; color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .link.secondary { background: #1a2742; color: #cfe0ff; }
+  .notice { border-left: 4px solid #ffb02e; background: #251d12; color: #f0d9aa; padding: 12px 14px; border-radius: 8px; font-size: .88rem; }
+  .result { display: none; margin-top: 14px; padding: 13px; border-radius: 10px; border: 1px solid #354667; background: #0c1424; }
+  .result.show { display: block; }
+  .result.good { border-color: #28543e; background: #10251c; }
+  .result.warn { border-color: #6c5022; background: #2a2113; }
+  .result.bad { border-color: #6b2e3d; background: #26141b; }
+  .fine { color: #8fa3c8; font-size: .8rem; }
+  .hash { overflow-wrap: anywhere; padding: 9px; border-radius: 8px; background: #0c1424; color: #b9d0ff; font: .78rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .error { color: #ff8b9b; }
+  footer { padding: 8px 0 24px; color: #7183a6; font-size: .78rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo" aria-hidden="true">🛡️</div>
+    <div>
+      <h1>Vérifier un IMEI</h1>
+      <div class="sub">Registre de signalements de Bouclier Anti-Vol</div>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="imeiHeading">
+    <h2 id="imeiHeading">Recherche publique</h2>
+    <p>Entrez les <b>15 chiffres</b> de l'IMEI (composez <b>*#06#</b> sur le téléphone, ou regardez la boîte / facture). L'IMEI et le résultat sont consignés dans le journal privé de l'administration DSK afin d'alerter sur un appareil signalé. L'adresse IP sert temporairement à limiter les abus, mais n'est pas ajoutée à ce journal ni à l'e-mail d'alerte; l'hébergeur peut tenir ses propres journaux techniques.</p>
+    <form id="imeiForm" novalidate>
+      <label for="imeiInput">IMEI</label>
+      <input id="imeiInput" name="imei" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="Ex. 490154203237518" aria-describedby="imeiHint">
+      <div class="fine" id="imeiHint">Les espaces ou tirets sont acceptés. Le chiffre de contrôle Luhn est vérifié avant la recherche.</div>
+      <button id="checkButton" type="submit">Vérifier dans le registre DSK</button>
+    </form>
+    <div id="imeiResult" class="result" role="status" aria-live="polite"></div>
+    <div class="notice" style="margin-top:16px;">
+      <b>Important :</b> ce n'est pas une base mondiale ni une liste officielle des IMEI volés. « Aucun signalement » ne prouve pas que l'appareil est propre. Un résultat positif signifie qu'un signalement a été fait à DSK; il peut être inexact ou contesté. Vérifiez les justificatifs et contactez l'opérateur / les autorités avant tout achat ou toute accusation.
+    </div>
+    <div class="actions">
+      <a class="link secondary" href="/urgence">Téléphone volé ? Aide et signalement</a>
+      <a class="link secondary" href="/">Tableau de bord</a>
+    </div>
+  </section>
+
+  <section id="evidenceBox" class="card" hidden aria-labelledby="evidenceHeading">
+    <h2 id="evidenceHeading">Contrôle d'intégrité d'un dossier PDF</h2>
+    <p id="evidenceStatus" class="result show" role="status" aria-live="polite">Vérification en cours…</p>
+    <div id="evidenceDetails" hidden>
+      <p><b>Type de dossier :</b> <span id="evidenceKind"></span></p>
+      <p><b>Référence :</b> <span id="evidenceId"></span></p>
+      <p><b>Généré le :</b> <span id="evidenceDate"></span></p>
+      <p id="imeiTailRow" hidden><b>IMEI (4 derniers chiffres) :</b> <span id="imeiTail"></span></p>
+      <p><b>SHA-256 des données du dossier :</b></p>
+      <div class="hash" id="snapshotHash"></div>
+      <p style="margin-top:12px;"><b>SHA-256 du fichier PDF original :</b></p>
+      <div class="hash" id="pdfHash"></div>
+      <p class="fine">Le contrôle de données confirme uniquement que l'empreinte enregistrée par DSK correspond aux données archivées. Pour vérifier que le fichier PDF téléchargé n'a pas été modifié, calculez son SHA-256 avec un outil fiable sur votre appareil et comparez-le à l'empreinte du PDF ci-dessus. Ces empreintes ne prouvent pas que le vol a eu lieu et ne sont pas une certification officielle.</p>
+    </div>
+  </section>
+
+  <footer>DSK Bouclier Anti-Vol · Le service ne localise pas un téléphone à partir de son IMEI et ne bloque pas l'appareil sur les réseaux mobiles.</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function normalizeIMEI(value) {
+  const raw = String(value || "").trim();
+  if (!raw || !/^[0-9\s-]+$/.test(raw)) return "";
+  return raw.replace(/[\s-]+/g, "");
+}
+function validIMEI(value) {
+  if (!/^[0-9]{15}$/.test(value)) return false;
+  let sum = 0;
+  for (let i = value.length - 1, offset = 0; i >= 0; i--, offset++) {
+    let digit = Number(value[i]);
+    if (offset % 2) { digit *= 2; if (digit > 9) digit -= 9; }
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+function showResult(kind, text) {
+  const el = $("imeiResult");
+  el.className = `result show ${kind || ""}`;
+  el.textContent = text;
+}
+function fmtTime(seconds) {
+  if (!seconds) return "—";
+  try { return new Date(Number(seconds) * 1000).toLocaleString("fr-FR", { timeZone: "UTC" }) + " UTC"; }
+  catch { return "—"; }
+}
+$("imeiForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const imei = normalizeIMEI($("imeiInput").value);
+  if (!validIMEI(imei)) {
+    showResult("bad", "IMEI invalide : entrez exactement 15 chiffres et vérifiez le numéro sur le téléphone, la boîte ou la facture.");
+    return;
+  }
+  const button = $("checkButton");
+  button.disabled = true;
+  showResult("", "Vérification en cours…");
+  try {
+    const response = await fetch("/api/imei/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imei }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || (response.status === 429 ? "Trop de recherches, réessayez plus tard." : "Recherche impossible."));
+    const kind = data.status === "non_signale" ? "good" : "warn";
+    showResult(kind, `IMEI se terminant par ${data.imei_last4 || "????"} — ${data.message || "Résultat indisponible."}`);
+  } catch (error) {
+    showResult("bad", error.message || "Erreur de connexion.");
+  } finally {
+    button.disabled = false;
+  }
+});
+async function loadEvidence(token) {
+  $("evidenceBox").hidden = false;
+  $("evidenceId").textContent = token;
+  try {
+    const response = await fetch("/api/evidence/" + encodeURIComponent(token), { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Dossier introuvable.");
+    const kind = data.snapshot_integrity ? "good" : "bad";
+    $("evidenceStatus").className = `result show ${kind}`;
+    $("evidenceStatus").textContent = data.snapshot_integrity
+      ? "Empreinte des données concordante avec l'enregistrement DSK."
+      : "Attention : l'empreinte des données ne correspond pas à l'enregistrement DSK.";
+    $("evidenceKind").textContent = data.kind === "incident_report" ? "Signalement de vol" : "Journal d'un appareil";
+    $("evidenceDate").textContent = fmtTime(data.created_at);
+    $("snapshotHash").textContent = data.snapshot_sha256 || "—";
+    $("pdfHash").textContent = data.pdf_sha256 || "—";
+    if (data.imei_last4) {
+      $("imeiTailRow").hidden = false;
+      $("imeiTail").textContent = "•••••••••••" + data.imei_last4;
+    }
+    $("evidenceDetails").hidden = false;
+  } catch (error) {
+    $("evidenceStatus").className = "result show bad";
+    $("evidenceStatus").textContent = error.message || "Impossible de vérifier ce dossier.";
+  }
+}
+const dossierToken = new URLSearchParams(location.search).get("dossier");
+if (dossierToken) loadEvidence(dossierToken);
+</script>
+</body>
+</html>

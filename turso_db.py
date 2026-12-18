@@ -77,7 +77,7 @@ class TursoClient:
         headers = {
             "Authorization": f"Bearer {self.auth_token}",
             "Content-Type": "application/json",
-            "User-Agent": "BouclierAntiVol/1.3.0",
+            "User-Agent": "BouclierAntiVol/1.4.0",
         }
 
         last_err = None

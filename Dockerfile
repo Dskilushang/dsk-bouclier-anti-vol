@@ -17,7 +17,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py report_pdf.py turso_db.py dashboard.html app.html nuit.html urgence.html manifest.json sw.js icon-192.png icon-512.png gunicorn.conf.py ./
+COPY app.py report_pdf.py turso_db.py dashboard.html app.html nuit.html urgence.html verifier.html manifest.json sw.js icon-192.png icon-512.png gunicorn.conf.py ./
 COPY scripts/ ./scripts/
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
